@@ -4,7 +4,7 @@ import zipfile
 import pytest
 
 from rimtag.export import write_3mf, write_stl
-from rimtag.tag import MOUNTS, TagParams, build_tag
+from rimtag.tag import MOUNTS, SHAPES, TagParams, build_tag
 from rimtag.text2d import FONTS
 
 
@@ -30,3 +30,13 @@ def test_export(tmp_path):
 def test_nome_vuoto():
     with pytest.raises(ValueError):
         build_tag(TagParams(name="  "))
+
+
+@pytest.mark.parametrize("font", list(FONTS))
+@pytest.mark.parametrize("shape", [s for s in SHAPES if s != "nome"])
+@pytest.mark.parametrize("name", ["Sam", "Giorgio", "Anna Maria", "Massimiliano"])
+def test_forme_con_nome_dentro(font, shape, name):
+    m = build_tag(TagParams(name=name, font=font, shape=shape))
+    assert len(m.combined().decompose()) == 1
+    # il nome sta tutto sopra la base
+    assert m.base2d.buffer(0.01).contains(m.text2d)

@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 import manifold3d as m3d
 import numpy as np
 from shapely import affinity
-from shapely.geometry import LineString, Point, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.geometry.polygon import orient
 from shapely.ops import nearest_points, unary_union
@@ -30,6 +30,8 @@ from shapely.ops import nearest_points, unary_union
 from .text2d import FONTS, as_polygons, text_outline
 
 MOUNTS = ("fessura", "gancio", "anello", "nessuno")
+# forma della base: il contorno del nome o una sagoma con il nome in verticale
+SHAPES = ("nome", "albero", "bastoncino")
 
 
 @dataclass
@@ -41,6 +43,8 @@ class TagParams:
     base_thickness: float = 2.0  # mm
     border: float = 1.6  # mm, quanto la base sporge attorno alle lettere
     bridge_width: float = 2.0  # mm, ponticelli tra pezzi staccati
+    shape: str = "nome"
+    shape_height: float = 75.0  # mm, altezza di albero e bastoncino
     mount: str = "fessura"
     # fessura
     glass_thickness: float = 2.5  # mm, spessore del bordo del bicchiere
@@ -60,6 +64,8 @@ class TagParams:
     def __post_init__(self):
         if self.font not in FONTS:
             raise ValueError(f"font sconosciuto: {self.font}")
+        if self.shape not in SHAPES:
+            raise ValueError(f"forma sconosciuta: {self.shape}")
         if self.mount not in MOUNTS:
             raise ValueError(f"attacco sconosciuto: {self.mount}")
 
@@ -173,11 +179,131 @@ def _to_cross_section(geom: BaseGeometry) -> m3d.CrossSection:
     return m3d.CrossSection(rings, m3d.FillRule.Positive)
 
 
+def _smooth(geom: BaseGeometry, r: float) -> BaseGeometry:
+    """Arrotonda gli spigoli vivi, sia sporgenti sia rientranti."""
+    g = geom.buffer(-r, join_style="round").buffer(r, join_style="round")
+    return g.buffer(r * 0.6, join_style="round").buffer(-r * 0.6, join_style="round")
+
+
+def _slot(x: float, y0: float, depth: float, gap: float) -> BaseGeometry:
+    """Fessura verticale che parte dal bordo in basso (y0) e sale di `depth`."""
+    return unary_union([
+        box(x - gap / 2, y0 - 5, x + gap / 2, y0 + depth - gap / 2),
+        Point(x, y0 + depth - gap / 2).buffer(gap / 2),
+    ])
+
+
+def _tree(p: TagParams) -> tuple[BaseGeometry, BaseGeometry, BaseGeometry]:
+    """Albero a tre piani con tronco; fessura sotto il piano più basso."""
+    k = p.shape_height / 75.0
+
+    def tier(y_base, half, y_top):
+        return Polygon([(-half * k, y_base * k), (half * k, y_base * k), (0, y_top * k)])
+
+    trunk = box(-6.5 * k, 0, 6.5 * k, 14 * k)
+    shape = unary_union([tier(13, 33, 47), tier(30, 25, 62), tier(46, 17, 75), trunk])
+    shape = _smooth(shape, 1.6 * k)
+    gap = p.glass_thickness + p.slot_clearance
+    slot = _slot(-12.5 * k, 13 * k, p.slot_depth, gap)
+    # zona per il nome: colonna centrale, tra il tronco e la punta
+    area = box(-9 * k, 17 * k, 13 * k, 64 * k).intersection(shape.buffer(-2.5 * k))
+    return shape, slot, area
+
+
+def _candy_cane(p: TagParams) -> tuple[BaseGeometry, BaseGeometry, BaseGeometry]:
+    """Bastoncino a uncino aperto a sinistra; fessura nella gamba corta."""
+    h = p.shape_height
+    w = 0.23 * h  # spessore del bastoncino
+    r = 0.165 * h  # raggio della curva (linea mediana)
+    top = h - w / 2 - r
+    arc = [(-r + r * np.cos(a), top + r * np.sin(a)) for a in np.linspace(0, np.pi, 40)]
+    leg_end = top - 0.26 * h
+    line = LineString([(0, w / 2), *arc, (-2 * r, leg_end)])
+    shape = line.buffer(w / 2, cap_style="round", join_style="round", quad_segs=16)
+    gap = p.glass_thickness + p.slot_clearance
+    slot = _slot(-2 * r, leg_end - w / 2, p.slot_depth, gap)
+    area = box(-w / 2, w * 0.45, w / 2, top - 0.02 * h).intersection(shape.buffer(-1.6))
+    return shape, slot, area
+
+
+def _stripes(shape: BaseGeometry, width: float, spacing: float) -> BaseGeometry:
+    """Strisce diagonali a 45° dentro la forma."""
+    minx, miny, maxx, maxy = shape.bounds
+    span = (maxx - minx) + (maxy - miny)
+    bands = []
+    c = minx + miny - span
+    while c < maxx + maxy + span:
+        # banda tra le rette x - y = c e x - y = c + width (inclinate di 45°)
+        bands.append(Polygon([
+            (minx - span, minx - span - c), (maxx + span, maxx + span - c),
+            (maxx + span, maxx + span - c - width), (minx - span, minx - span - c - width),
+        ]))
+        c += spacing
+    return unary_union(bands).intersection(shape)
+
+
+def _fit_vertical_text(p: TagParams, area: BaseGeometry, warnings: list[str]) -> BaseGeometry:
+    """Nome ruotato di 90° (si legge dal basso in alto), il più grande possibile dentro `area`."""
+    ax0, ay0, ax1, ay1 = area.bounds
+    cx, cy = area.centroid.x, area.centroid.y
+    cap = (ax1 - ax0) * 0.62
+    for _ in range(40):
+        t = text_outline(p.name.strip(), p.font, cap)
+        t = affinity.rotate(t, 90, origin=(0, 0))
+        tx0, ty0, tx1, ty1 = t.bounds
+        t = affinity.translate(t, cx - (tx0 + tx1) / 2, cy - (ty0 + ty1) / 2)
+        if area.contains(t):
+            if cap < 5:
+                warnings.append("nome lungo: lettere piccole, meglio una forma più alta")
+            return t
+        cap *= 0.93
+    raise ValueError("il nome non entra nella forma: aumenta l'altezza")
+
+
+def _build_shape(p: TagParams) -> TagModel:
+    warnings: list[str] = []
+    if p.shape == "albero":
+        shape, slot, area = _tree(p)
+    else:
+        shape, slot, area = _candy_cane(p)
+    text = _fit_vertical_text(p, area.difference(slot.buffer(1.2)), warnings)
+    text = unary_union([g for g in as_polygons(text) if g.area > 0.05])
+    base = shape.difference(slot).buffer(0)
+    top = text
+    if p.shape == "bastoncino":
+        w = 0.23 * p.shape_height
+        stripes = _stripes(base.buffer(-0.01), w * 0.28, w * 0.6)
+        stripes = stripes.difference(text.buffer(1.4, join_style="round")).difference(slot.buffer(0.8))
+        stripes = unary_union([g for g in as_polygons(stripes) if g.area > 0.3])
+        top = unary_union([text, stripes])
+    return _finish(p, top, base, warnings)
+
+
+def _finish(p: TagParams, text: BaseGeometry, base: BaseGeometry, warnings: list[str]) -> TagModel:
+    base = base.buffer(0)
+    # la scritta deve stare sulla base
+    text = text.intersection(base).buffer(0)
+
+    base3d = _to_cross_section(base).extrude(p.base_thickness)
+    text3d = _to_cross_section(text).extrude(p.text_thickness).translate((0, 0, p.base_thickness))
+
+    # centra sul piatto: angolo in basso a sinistra in (0, 0)
+    minx, miny, _, _ = base.bounds
+    base3d = base3d.translate((-minx, -miny, 0))
+    text3d = text3d.translate((-minx, -miny, 0))
+    base = affinity.translate(base, -minx, -miny)
+    text = affinity.translate(text, -minx, -miny)
+
+    return TagModel(p, text, base, base3d, text3d, warnings)
+
+
 def build_tag(p: TagParams) -> TagModel:
     warnings: list[str] = []
     name = p.name.strip()
     if not name:
         raise ValueError("il nome è vuoto")
+    if p.shape != "nome":
+        return _build_shape(p)
 
     text = text_outline(name, p.font, p.cap_height)
     if text.is_empty:
@@ -207,21 +333,7 @@ def build_tag(p: TagParams) -> TagModel:
         # se la prima lettera non arriva all'anello (es. la Z), un ponticello li unisce
         base = _connect(base, p.ring_width)
 
-    base = base.buffer(0)
-    # la scritta deve stare sulla base
-    text = text.intersection(base).buffer(0)
-
-    base3d = _to_cross_section(base).extrude(p.base_thickness)
-    text3d = _to_cross_section(text).extrude(p.text_thickness).translate((0, 0, p.base_thickness))
-
-    # centra sul piatto: angolo in basso a sinistra in (0, 0)
-    minx, miny, _, _ = base.bounds
-    base3d = base3d.translate((-minx, -miny, 0))
-    text3d = text3d.translate((-minx, -miny, 0))
-    base = affinity.translate(base, -minx, -miny)
-    text = affinity.translate(text, -minx, -miny)
-
-    return TagModel(p, text, base, base3d, text3d, warnings)
+    return _finish(p, text, base, warnings)
 
 
 def mesh_arrays(man: m3d.Manifold) -> tuple[np.ndarray, np.ndarray]:

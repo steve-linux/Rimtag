@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 from .export import write_3mf, write_stl
-from .tag import MOUNTS, TagParams, build_tag, filament_grams
+from .tag import MOUNTS, SHAPES, TagParams, build_tag, filament_grams
 from .text2d import FONTS
 
 
@@ -20,6 +20,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="rimtag", description=__doc__)
     ap.add_argument("names", nargs="+")
     ap.add_argument("--font", choices=list(FONTS), default="Pacifico")
+    ap.add_argument("--shape", choices=SHAPES, default="nome", help="nome, albero o bastoncino")
+    ap.add_argument("--shape-height", type=float, default=75.0, help="altezza di albero e bastoncino in mm")
     ap.add_argument("--mount", choices=MOUNTS, default="fessura")
     ap.add_argument("--height", type=float, default=12.0, help="altezza maiuscole in mm")
     ap.add_argument("--glass", type=float, default=2.5, help="spessore del bordo del bicchiere in mm")
@@ -31,7 +33,8 @@ def main(argv=None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     for name in args.names:
         p = TagParams(name=name, font=args.font, mount=args.mount, cap_height=args.height,
-                      glass_thickness=args.glass, stem_diameter=args.stem, hook_length=args.hook_length)
+                      glass_thickness=args.glass, stem_diameter=args.stem, hook_length=args.hook_length,
+                      shape=args.shape, shape_height=args.shape_height)
         model = build_tag(p)
         stem = args.out / safe_filename(name)
         write_stl(model, stem.with_suffix(".stl"))

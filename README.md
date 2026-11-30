@@ -6,6 +6,8 @@ da agganciare al bordo di bicchieri, calici e tazze.
 ## Cosa farà
 
 - Nome (o lista di nomi) in font corsivi a licenza libera (OFL)
+- Forme: contorno del nome, albero di Natale, bastoncino di zucchero a strisce
+  (nelle ultime due il nome è in verticale e la fessura è già nel disegno)
 - Attacchi: fessura sul bordo, gancio laterale a U, anello per lo stelo, nessuno
 - Spessore del bicchiere regolabile
 - Anteprima 3D ruotabile
@@ -15,7 +17,7 @@ da agganciare al bordo di bicchieri, calici e tazze.
 ## Scaricare l'app
 
 Gli eseguibili per Windows e Linux si trovano nelle
-[release](https://github.com/steve-linux/rimtag/releases): si scompatta
+[release](https://github.com/steve-linux/Rimtag/releases): si scompatta
 l'archivio e si avvia `RimTag` (Linux) o `RimTag.exe` (Windows).
 Non serve installare Python.
 
@@ -53,7 +55,7 @@ Su Windows al posto di `.venv/bin/python` si usa `.venv\Scripts\python`.
 ## Stato
 
 Prototipo 0.1: font Pacifico, Dancing Script, Great Vibes, Lobster; attacchi
-fessura, gancio laterale e anello; export STL e 3MF; mai stampato davvero.
+fessura, gancio laterale e anello; forme albero e bastoncino; export STL e 3MF; mai stampato davvero.
 
 ## Creare gli eseguibili
 

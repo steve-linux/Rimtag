@@ -11,17 +11,18 @@ def selftest(folder: str) -> int:
     from pathlib import Path
 
     from rimtag.export import write_3mf, write_stl
-    from rimtag.tag import MOUNTS, TagParams, build_tag
+    from rimtag.tag import MOUNTS, SHAPES, TagParams, build_tag
     from rimtag.text2d import FONTS
 
     out = Path(folder)
     out.mkdir(parents=True, exist_ok=True)
     n = 0
     for font in FONTS:
-        for mount in MOUNTS:
-            model = build_tag(TagParams(name="Zoë Anna", font=font, mount=mount))
+        combos = [("nome", m) for m in MOUNTS] + [(s, "fessura") for s in SHAPES if s != "nome"]
+        for shape, mount in combos:
+            model = build_tag(TagParams(name="Zoë Anna", font=font, mount=mount, shape=shape))
             if len(model.combined().decompose()) != 1:
-                print(f"selftest FALLITO: {font} / {mount} non è un pezzo unico")
+                print(f"selftest FALLITO: {font} / {shape} / {mount} non è un pezzo unico")
                 return 1
             write_stl(model, out / f"prova-{n}.stl")
             write_3mf(model, out / f"prova-{n}.3mf")

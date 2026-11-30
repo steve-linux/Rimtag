@@ -18,9 +18,15 @@ from PySide6.QtWidgets import (
 from . import __version__
 from .cli import safe_filename
 from .export import write_3mf, write_stl
-from .tag import DENSITY, MOUNTS, TagParams, build_tag, filament_grams, mesh_arrays
+from .tag import DENSITY, MOUNTS, SHAPES, TagParams, build_tag, filament_grams, mesh_arrays
 from .text2d import FONTS
 from .viewer import MeshViewer
+
+SHAPE_LABELS = {
+    "nome": "Contorno del nome",
+    "albero": "Albero di Natale",
+    "bastoncino": "Bastoncino di zucchero",
+}
 
 MOUNT_LABELS = {
     "fessura": "Fessura sul bordo del bicchiere",
@@ -75,12 +81,16 @@ class MainWindow(QMainWindow):
 
         self.font_box = QComboBox()
         self.font_box.addItems(list(FONTS))
+        self.shape_box = QComboBox()
+        for s in SHAPES:
+            self.shape_box.addItem(SHAPE_LABELS[s], s)
         self.mount_box = QComboBox()
         for m in MOUNTS:
             self.mount_box.addItem(MOUNT_LABELS[m], m)
 
         d = TagParams()
         self.cap = _spin(d.cap_height, 5, 40, 0.5)
+        self.shape_h = _spin(d.shape_height, 40, 150, 1)
         self.text_t = _spin(d.text_thickness, 0.4, 5, 0.2)
         self.base_t = _spin(d.base_thickness, 0.8, 6, 0.2)
         self.border = _spin(d.border, 0.6, 6, 0.2)
@@ -95,6 +105,8 @@ class MainWindow(QMainWindow):
         self.material.addItems(list(DENSITY))
 
         form = QFormLayout()
+        form.addRow("Forma", self.shape_box)
+        form.addRow("Altezza forma", self.shape_h)
         form.addRow("Font", self.font_box)
         form.addRow("Altezza maiuscole", self.cap)
         form.addRow("Rilievo scritta", self.text_t)
@@ -172,12 +184,13 @@ class MainWindow(QMainWindow):
 
         self.names.textChanged.connect(self._names_changed)
         self.name_list.currentRowChanged.connect(lambda _: self.schedule_update(reset_camera=True))
-        for w in (self.font_box, self.mount_box):
+        for w in (self.font_box, self.mount_box, self.shape_box):
             w.currentIndexChanged.connect(lambda _=None: self.schedule_update(reset_camera=True))
         self.material.currentIndexChanged.connect(lambda _=None: self.schedule_update())
-        for s in (self.cap, self.text_t, self.base_t, self.border, self.glass, self.slot_depth, self.stem, self.hook_len):
+        for s in (self.cap, self.text_t, self.base_t, self.border, self.glass, self.slot_depth, self.stem, self.hook_len, self.shape_h):
             s.valueChanged.connect(lambda _=None: self.schedule_update())
         self.mount_box.currentIndexChanged.connect(self._mount_changed)
+        self.shape_box.currentIndexChanged.connect(self._mount_changed)
 
         self._reset_camera = True
         self._names_changed()
@@ -196,6 +209,8 @@ class MainWindow(QMainWindow):
             base_thickness=self.base_t.value(),
             border=self.border.value(),
             mount=self.mount_box.currentData(),
+            shape=self.shape_box.currentData(),
+            shape_height=self.shape_h.value(),
             glass_thickness=self.glass.value(),
             slot_depth=self.slot_depth.value(),
             stem_diameter=self.stem.value(),
@@ -221,10 +236,17 @@ class MainWindow(QMainWindow):
         self.schedule_update(reset_camera=True)
 
     def _mount_changed(self):
-        m = self.mount_box.currentData()
+        # albero e bastoncino hanno già la loro fessura e scelgono da soli
+        # la grandezza del nome
+        free = self.shape_box.currentData() == "nome"
+        m = self.mount_box.currentData() if free else "fessura"
+        self.mount_box.setEnabled(free)
+        self.cap.setEnabled(free)
+        self.border.setEnabled(free)
+        self.shape_h.setEnabled(not free)
         self.glass.setEnabled(m in ("fessura", "gancio"))
-        self.hook_len.setEnabled(m == "gancio")
         self.slot_depth.setEnabled(m == "fessura")
+        self.hook_len.setEnabled(m == "gancio")
         self.stem.setEnabled(m == "anello")
 
     def schedule_update(self, reset_camera: bool = False):
