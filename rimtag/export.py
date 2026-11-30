@@ -55,6 +55,10 @@ def write_3mf(model: TagModel, path: str | Path) -> None:
     name = escape(p.name)
     bv, bt = mesh_arrays(model.base)
     tv, tt = mesh_arrays(model.text)
+    has_text = len(tt) > 0
+    text_obj = (f'<object id="3" name="{name} - scritta" type="model" pid="1" pindex="1">'
+                f"{_mesh_xml(tv, tt, 1)}</object>\n") if has_text else ""
+    text_comp = '<component objectid="3"/>' if has_text else ""
 
     model_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="it-IT" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
@@ -66,9 +70,8 @@ def write_3mf(model: TagModel, path: str | Path) -> None:
 <base name="Scritta" displaycolor="{_color(p.text_color)}"/>
 </basematerials>
 <object id="2" name="{name} - base" type="model" pid="1" pindex="0">{_mesh_xml(bv, bt, 0)}</object>
-<object id="3" name="{name} - scritta" type="model" pid="1" pindex="1">{_mesh_xml(tv, tt, 1)}</object>
-<object id="4" name="{name}" type="model">
-<components><component objectid="2"/><component objectid="3"/></components>
+{text_obj}<object id="4" name="{name}" type="model">
+<components><component objectid="2"/>{text_comp}</components>
 </object>
 </resources>
 <build><item objectid="4"/></build>

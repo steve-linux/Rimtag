@@ -18,9 +18,10 @@ def selftest(folder: str) -> int:
     out.mkdir(parents=True, exist_ok=True)
     n = 0
     for font in FONTS:
-        combos = [("nome", m) for m in MOUNTS] + [(s, "fessura") for s in SHAPES if s != "nome"]
-        for shape, mount in combos:
-            model = build_tag(TagParams(name="Zoë Anna", font=font, mount=mount, shape=shape))
+        combos = [("nome", m, False) for m in MOUNTS] + [(s, "fessura", False) for s in SHAPES if s != "nome"]
+        combos.append(("nome", "gancio", True))  # lettere piatte
+        for shape, mount, flat in combos:
+            model = build_tag(TagParams(name="Zoë Anna", font=font, mount=mount, shape=shape, flat=flat))
             if len(model.combined().decompose()) != 1:
                 print(f"selftest FALLITO: {font} / {shape} / {mount} non è un pezzo unico")
                 return 1

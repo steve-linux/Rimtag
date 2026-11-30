@@ -100,6 +100,8 @@ class MainWindow(QMainWindow):
         d = TagParams()
         self.cap = _spin(d.cap_height, 5, 40, 0.5)
         self.shape_h = _spin(d.shape_height, 40, 150, 1)
+        self.flat = QCheckBox("Lettere piatte (senza rilievo né bordo)")
+        self.flat.setToolTip("Un solo pezzo a un colore: le lettere stesse formano la targhetta")
         self.upper = QCheckBox("Tutto maiuscolo")
         self.upper.setToolTip("Le maiuscole non scendono sotto la riga: il gancio resta attaccato al nome")
         self.descender_box = QComboBox()
@@ -110,9 +112,9 @@ class MainWindow(QMainWindow):
             "Automatico: accorcia il ritorno se resta lungo almeno 12 mm, altrimenti taglia la coda.")
         self.bold = _spin(d.bold, 0, 1.5, 0.1)
         self.bold.setToolTip("Ingrossa i tratti: utile coi font sottili come Great Vibes, Allura, Parisienne")
-        self.text_t = _spin(d.text_thickness, 0.4, 5, 0.2)
+        self.text_t = _spin(d.text_thickness, 0.0, 5, 0.2)
         self.base_t = _spin(d.base_thickness, 0.8, 6, 0.2)
-        self.border = _spin(d.border, 0.6, 6, 0.2)
+        self.border = _spin(d.border, 0.0, 6, 0.2)
         self.glass = _spin(d.glass_thickness, 1, 8, 0.1)
         self.slot_depth = _spin(d.slot_depth, 4, 20, 0.5)
         self.stem = _spin(d.stem_diameter, 3, 15, 0.5)
@@ -128,6 +130,7 @@ class MainWindow(QMainWindow):
         form.addRow("Altezza forma", self.shape_h)
         form.addRow("Font", self.font_box)
         form.addRow("Altezza maiuscole", self.cap)
+        form.addRow("", self.flat)
         form.addRow("", self.upper)
         form.addRow("Ingrossa lettere", self.bold)
         form.addRow("Rilievo scritta", self.text_t)
@@ -218,6 +221,7 @@ class MainWindow(QMainWindow):
         self.names.textChanged.connect(self._names_changed)
         self.name_list.currentRowChanged.connect(lambda _: self.schedule_update(reset_camera=True))
         self.upper.toggled.connect(lambda _=None: self.schedule_update())
+        self.flat.toggled.connect(lambda _=None: (self._mount_changed(), self.schedule_update()))
         self.descender_box.currentIndexChanged.connect(lambda _=None: self.schedule_update())
         for w in (self.font_box, self.mount_box, self.shape_box):
             w.currentIndexChanged.connect(lambda _=None: self.schedule_update(reset_camera=True))
@@ -243,6 +247,7 @@ class MainWindow(QMainWindow):
             text_thickness=self.text_t.value(),
             bold=self.bold.value(),
             uppercase=self.upper.isChecked(),
+            flat=self.flat.isChecked(),
             descender=self.descender_box.currentData(),
             base_thickness=self.base_t.value(),
             border=self.border.value(),
@@ -279,8 +284,12 @@ class MainWindow(QMainWindow):
         free = self.shape_box.currentData() == "nome"
         m = self.mount_box.currentData() if free else "fessura"
         self.mount_box.setEnabled(free)
+        flat = free and self.flat.isChecked()
+        self.flat.setEnabled(free)
         self.cap.setEnabled(free)
-        self.border.setEnabled(free)
+        self.border.setEnabled(free and not flat)
+        self.text_t.setEnabled(not flat)
+        self.text_color.setEnabled(not flat)
         self.shape_h.setEnabled(not free)
         self.glass.setEnabled(m in ("fessura", "gancio"))
         self.slot_depth.setEnabled(m == "fessura")

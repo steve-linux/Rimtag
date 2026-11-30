@@ -6,7 +6,8 @@ da agganciare al bordo di bicchieri, calici e tazze.
 ## Cosa farà
 
 - Nome (o lista di nomi) in 14 font corsivi e 2 in stampatello (Anton, Bebas Neue)
-  a licenza libera, opzione «Tutto maiuscolo», opzione «Ingrossa lettere» e avviso
+  a licenza libera, opzioni «Lettere piatte» (pezzo unico senza rilievo né bordo),
+  «Tutto maiuscolo» e «Ingrossa lettere», e avviso
   per i font troppo sottili da stampare
 - Gancio laterale: le lettere che scendono sotto la riga (f, g, j, p, q, y)
   vengono gestite da sole accorciando il ritorno o tagliandone la coda

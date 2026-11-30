@@ -55,3 +55,22 @@ def test_maiuscolo():
     a = build_tag(TagParams(name="carla", uppercase=True))
     b = build_tag(TagParams(name="CARLA"))
     assert abs(a.volume_mm3() - b.volume_mm3()) < 1e-6
+
+
+@pytest.mark.parametrize("mount", MOUNTS)
+@pytest.mark.parametrize("name,font", [("CARLA", "Anton (stampatello)"), ("Lisa", "Lobster"),
+                                       ("Stefano", "Pacifico"), ("Anna Maria", "Yellowtail")])
+def test_lettere_piatte(tmp_path, mount, name, font):
+    m = build_tag(TagParams(name=name, font=font, mount=mount, flat=True))
+    assert m.text.is_empty()
+    assert len(m.combined().decompose()) == 1
+    write_stl(m, tmp_path / "p.stl")
+    write_3mf(m, tmp_path / "p.3mf")
+    with zipfile.ZipFile(tmp_path / "p.3mf") as z:
+        xml = z.read("3D/3dmodel.model").decode()
+    assert "scritta" not in xml.split("</basematerials>")[1]
+
+
+def test_rilievo_zero_con_bordo_avvisa():
+    m = build_tag(TagParams(name="Lisa", text_thickness=0))
+    assert any("non si vedono" in w for w in m.warnings)

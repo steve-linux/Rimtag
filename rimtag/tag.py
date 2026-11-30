@@ -17,7 +17,7 @@ Attacchi disponibili:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import manifold3d as m3d
 import numpy as np
@@ -43,6 +43,7 @@ class TagParams:
     text_thickness: float = 1.0  # mm, rilievo della scritta sopra la base
     base_thickness: float = 2.0  # mm
     uppercase: bool = False  # scrive il nome tutto in maiuscolo
+    flat: bool = False  # lettere piatte: niente rilievo né bordo, un solo pezzo
     bold: float = 0.0  # mm aggiunti allo spessore dei tratti (font sottili)
     border: float = 1.6  # mm, quanto la base sporge attorno alle lettere
     bridge_width: float = 2.0  # mm, ponticelli tra pezzi staccati
@@ -86,7 +87,7 @@ class TagModel:
     warnings: list[str] = field(default_factory=list)
 
     def combined(self) -> m3d.Manifold:
-        return self.base + self.text
+        return self.base if self.text.is_empty() else self.base + self.text
 
     def volume_mm3(self) -> float:
         return self.combined().volume()
@@ -353,7 +354,11 @@ def _finish(p: TagParams, text: BaseGeometry, base: BaseGeometry, warnings: list
     text = text.intersection(base).buffer(0)
 
     base3d = _to_cross_section(base).extrude(p.base_thickness)
-    text3d = _to_cross_section(text).extrude(p.text_thickness).translate((0, 0, p.base_thickness))
+    if p.text_thickness > 0 and not text.is_empty:
+        text3d = _to_cross_section(text).extrude(p.text_thickness).translate((0, 0, p.base_thickness))
+    else:
+        # senza rilievo la scritta non è un pezzo a sé: tutto è un solo solido
+        text3d = m3d.Manifold()
 
     # centra sul piatto: angolo in basso a sinistra in (0, 0)
     minx, miny, _, _ = base.bounds
@@ -371,7 +376,18 @@ def build_tag(p: TagParams) -> TagModel:
     if not name:
         raise ValueError("il nome è vuoto")
     if p.shape != "nome":
+        if p.text_thickness <= 0:
+            warnings_shape = ["senza rilievo il nome dentro la forma non si vede"]
+            m = _build_shape(p)
+            m.warnings += warnings_shape
+            return m
         return _build_shape(p)
+    if p.flat:
+        # le lettere stesse sono il pezzo: niente contorno attorno, niente rilievo
+        p = replace(p, border=0.0, text_thickness=0.0)
+    elif p.text_thickness <= 0 and p.border > 0:
+        warnings.append("rilievo 0 con il bordo: le lettere non si vedono, metti il bordo a 0 "
+                        "o usa «Lettere piatte»")
 
     text = _name_outline(p, p.cap_height)
     if text.is_empty:
@@ -382,9 +398,12 @@ def build_tag(p: TagParams) -> TagModel:
 
     base = text.buffer(p.border, join_style="round", quad_segs=12)
     n_pieces = len(as_polygons(base))
-    base = _connect(base, p.bridge_width)
-    if n_pieces > 1:
-        warnings.append(f"la base era in {n_pieces} pezzi: aggiunti ponticelli")
+    # col gancio laterale le lettere le tiene insieme la barra: i ponticelli
+    # servono solo dopo, se resta qualcosa di staccato (lo fa _side_hook)
+    if p.mount != "gancio":
+        base = _connect(base, p.bridge_width)
+        if n_pieces > 1:
+            warnings.append(f"la base era in {n_pieces} pezzi: aggiunti ponticelli")
 
     if p.mount == "fessura":
         tab, slot = _slot_tab(p, text, base)
@@ -406,6 +425,8 @@ def build_tag(p: TagParams) -> TagModel:
 
 
 def mesh_arrays(man: m3d.Manifold) -> tuple[np.ndarray, np.ndarray]:
+    if man.is_empty():
+        return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64)
     mesh = man.to_mesh()
     verts = np.asarray(mesh.vert_properties, dtype=float)[:, :3]
     tris = np.asarray(mesh.tri_verts, dtype=np.int64)
