@@ -32,6 +32,12 @@ jobs:
           python-version: "3.11"
           cache: pip
 
+      - name: Librerie di sistema per Qt (Linux)
+        if: runner.os == 'Linux'
+        # QtGui (usato per leggere le immagini del logo) vuole libEGL e
+        # libxkbcommon, presenti su ogni desktop ma non sul server di GitHub
+        run: sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1 libxkbcommon0 libfontconfig1
+
       - name: Dipendenze
         run: |
           python -m pip install --upgrade pip
