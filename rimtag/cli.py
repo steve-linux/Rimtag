@@ -46,6 +46,10 @@ def main(argv=None) -> int:
     ap.add_argument("--nfc", action="store_true", help="tasca nascosta per un tag NFC")
     ap.add_argument("--plate", nargs=2, type=float, metavar=("LARGH", "PROF"),
                     help="sistema tutti i nomi su piatti di questa misura (mm) invece di un file per nome")
+    ap.add_argument("--logo", type=Path, help="immagine del logo (SVG, PNG, JPG): forma «logo»")
+    ap.add_argument("--logo-size", type=float, default=35.0, help="lato più lungo del logo in mm")
+    ap.add_argument("--logo-invert", action="store_true", help="logo chiaro su fondo scuro")
+    ap.add_argument("--logo-name", action="store_true", help="aggiunge il nome sotto il logo")
     ap.add_argument("--stem", type=float, default=7.0, help="diametro dello stelo in mm")
     ap.add_argument("-o", "--out", type=Path, default=Path("."))
     args = ap.parse_args(argv)
@@ -56,7 +60,9 @@ def main(argv=None) -> int:
         names = args.names or names
         make = lambda n: replace(base_params, name=n)  # noqa: E731
     else:
-        names = args.names
+        names = args.names or (["logo"] if args.logo and not args.logo_name else [])
+        if args.logo:
+            args.shape = "logo"
         make = lambda n: TagParams(  # noqa: E731
             name=n, font=args.font, mount=args.mount, cap_height=args.height, bold=args.bold,
             uppercase=args.upper, flat=args.flat, descender=args.descender,
@@ -64,7 +70,9 @@ def main(argv=None) -> int:
             shape=args.shape, shape_height=args.shape_height,
             key_hole=args.key_hole, key_side=args.key_side, key_pos=args.key_pos,
             text_style=args.style, text_thickness=args.depth, base_thickness=args.base,
-            pattern=args.pattern, nfc=args.nfc)
+            pattern=args.pattern, nfc=args.nfc,
+            logo_path=str(args.logo or ""), logo_size=args.logo_size, logo_invert=args.logo_invert,
+            logo_with_name=args.logo_name)
     if not names:
         ap.error("servono dei nomi o un --project")
 

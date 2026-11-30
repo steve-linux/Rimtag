@@ -34,9 +34,9 @@ KEY_SIDES = ("sinistra", "destra", "sopra", "sotto")
 # forma della base: il contorno del nome o una sagoma con il nome in verticale
 # medagliette: sagome che si ingrandiscono attorno al nome
 MEDALS = ("tondo", "ovale", "cuore", "osso", "gatto", "orsetto")
-SHAPES = ("nome", "targhetta", *MEDALS, "albero", "bastoncino")
+SHAPES = ("nome", "logo", "targhetta", *MEDALS, "albero", "bastoncino")
 # forme in cui il nome sta in orizzontale e si può scegliere l'attacco
-NAME_SHAPES = ("nome", "targhetta", *MEDALS)
+NAME_SHAPES = ("nome", "logo", "targhetta", *MEDALS)
 DESCENDER_MODES = ("auto", "accorcia", "taglia", "abbassa")
 # come sta la scritta sulla base: sopra, a filo nel secondo colore, scavata
 TEXT_STYLES = ("rilievo", "intarsio", "incisa")
@@ -77,6 +77,12 @@ class TagParams:
     key_wall: float = 2.5  # mm, materiale attorno al foro
     key_side: str = "sinistra"  # lato su cui sta il foro
     key_pos: float = 50.0  # % lungo il lato (0 = basso/sinistra, 100 = alto/destra)
+    # logo da immagine (forma «logo»)
+    logo_path: str = ""
+    logo_size: float = 35.0  # mm, lato più lungo del logo
+    logo_threshold: float = 0.0  # 0 = automatica
+    logo_invert: bool = False  # logo chiaro su fondo scuro
+    logo_with_name: bool = False  # il nome sotto il logo
     text_style: str = "rilievo"
     pattern: str = "nessuno"  # motivo sulla faccia di targhetta e medagliette
     pattern_size: float = 4.0  # mm, passo del motivo
@@ -639,10 +645,28 @@ def _nfc_pocket(p: TagParams, base: BaseGeometry, text: BaseGeometry, base3d: m3
     return base3d - disc
 
 
+def _logo_content(p: TagParams) -> BaseGeometry:
+    """Logo da immagine, col nome centrato sotto se richiesto."""
+    from .logo import logo_outline
+
+    logo = logo_outline(p.logo_path, p.logo_size, p.logo_threshold, p.logo_invert)
+    if p.bold > 0:
+        logo = logo.buffer(p.bold / 2, join_style="round", quad_segs=8)
+    if not p.logo_with_name or not p.name.strip():
+        return logo
+    name = _name_outline(p, p.cap_height)
+    lx0, ly0, lx1, _ = logo.bounds
+    nx0, _, nx1, ny1 = name.bounds
+    # vicini quanto basta perché i due contorni si fondano in un pezzo solo
+    gap = max(p.border * 2 - 0.6, 1.0)
+    name = affinity.translate(name, (lx0 + lx1) / 2 - (nx0 + nx1) / 2, ly0 - gap - ny1)
+    return unary_union([logo, name])
+
+
 def build_tag(p: TagParams) -> TagModel:
     warnings: list[str] = []
     name = p.name.strip()
-    if not name:
+    if not name and not (p.shape == "logo" and not p.logo_with_name):
         raise ValueError("il nome è vuoto")
     if p.shape not in NAME_SHAPES:
         if p.text_thickness <= 0:
@@ -661,7 +685,7 @@ def build_tag(p: TagParams) -> TagModel:
         warnings.append("rilievo 0 con il bordo: le lettere non si vedono, metti il bordo a 0 "
                         "o usa «Lettere piatte»")
 
-    text = _name_outline(p, p.cap_height)
+    text = _logo_content(p) if p.shape == "logo" else _name_outline(p, p.cap_height)
     if text.is_empty:
         raise ValueError("il font non ha caratteri per questo nome")
     # elimina briciole troppo piccole per essere stampate

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import zipfile
+from pathlib import Path
 
 from shapely.geometry import Polygon
 
@@ -83,7 +84,7 @@ def test_rilievo_zero_con_bordo_avvisa():
     assert any("non si vedono" in w for w in m.warnings)
 
 
-@pytest.mark.parametrize("shape", NAME_SHAPES)
+@pytest.mark.parametrize("shape", [s for s in NAME_SHAPES if s != "logo"])
 @pytest.mark.parametrize("side", KEY_SIDES)
 @pytest.mark.parametrize("pos", [0, 50, 100])
 @pytest.mark.parametrize("hole", [3.0, 4.5, 8.0])
@@ -162,3 +163,48 @@ def test_progetto(tmp_path):
 def test_medagliette_con_ogni_attacco(shape, mount, font):
     m = build_tag(TagParams(name="Zoë Anna", font=font, shape=shape, mount=mount))
     assert len(m.combined().decompose()) == 1
+
+
+ZAMPA = str(Path(__file__).parent / "fixtures" / "zampa.svg")
+
+
+def _png_logo(path, bg, fg):
+    """PNG di prova: un cerchio e un rettangolo, su sfondo `bg`."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    img = QImage(300, 200, QImage.Format_ARGB32)
+    img.fill(Qt.transparent if bg is None else QColor(bg))
+    painter = QPainter(img)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor(fg))
+    painter.drawEllipse(20, 20, 160, 160)
+    painter.drawRect(170, 80, 110, 40)
+    painter.end()
+    img.save(str(path))
+    return str(path)
+
+
+@pytest.mark.parametrize("mount", MOUNTS)
+@pytest.mark.parametrize("with_name", [False, True])
+def test_logo_svg(mount, with_name):
+    m = build_tag(TagParams(name="Fido", shape="logo", logo_path=ZAMPA, mount=mount, logo_with_name=with_name))
+    assert len(m.combined().decompose()) == 1
+    x0, y0, x1, y1 = m.base2d.bounds
+    assert 35 < max(x1 - x0, y1 - y0) < 80
+
+
+@pytest.mark.parametrize("bg,fg,invert", [(None, "#c00000", False), ("white", "black", False),
+                                          ("black", "white", True)])
+def test_logo_png(tmp_path, bg, fg, invert):
+    path = _png_logo(tmp_path / "logo.png", bg, fg)
+    m = build_tag(TagParams(name="", shape="logo", logo_path=path, logo_invert=invert,
+                            logo_size=40, mount="portachiavi"))
+    assert len(m.combined().decompose()) == 1
+    # il logo è un cerchio con una barra: niente cornice dello sfondo
+    assert m.text2d.area < 0.7 * 40 * 40
+
+
+def test_logo_mancante():
+    with pytest.raises(ValueError):
+        build_tag(TagParams(name="", shape="logo", logo_path="non-esiste.png"))

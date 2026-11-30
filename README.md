@@ -11,6 +11,8 @@ da agganciare al bordo di bicchieri, calici e tazze.
   per i font troppo sottili da stampare
 - Gancio laterale: le lettere che scendono sotto la riga (f, g, j, p, q, y)
   vengono gestite da sole accorciando il ritorno o tagliandone la coda
+- Logo da immagine (SVG, PNG, JPG…): diventa la sagoma, con o senza il nome sotto;
+  PNG trasparenti letti dalla trasparenza, gli altri con una soglia automatica
 - Forme: contorno del nome, targhetta rettangolare, medagliette (tonda, ovale, cuore,
   osso, gatto, orsetto), albero di Natale, bastoncino di zucchero a strisce
 - Scritta in rilievo, a filo nel secondo colore o incisa; motivi sulla faccia

@@ -25,10 +25,12 @@ from .tag import (
     TagParams, build_tag, filament_cost, filament_grams, mesh_arrays,
 )
 from .text2d import FONTS
+from .logo import LOGO_FORMATS
 from .viewer import MeshViewer
 
 SHAPE_LABELS = {
     "nome": "Contorno del nome",
+    "logo": "Logo da immagine",
     "targhetta": "Targhetta rettangolare",
     "tondo": "Medaglietta tonda",
     "ovale": "Medaglietta ovale",
@@ -177,6 +179,18 @@ class MainWindow(QMainWindow):
         self.nfc.setToolTip("Una cavità chiusa dentro la base: si mette in pausa la stampa e si inserisce il tag")
         self.nfc_d = _spin(d.nfc_diameter, 10, 40, 0.5)
         self.nfc_t = _spin(d.nfc_thickness, 0.3, 3, 0.1)
+        self.logo_path = ""
+        self.logo_btn = QPushButton("Scegli immagine…")
+        self.logo_btn.setToolTip("SVG, PNG (meglio con lo sfondo trasparente), JPG…")
+        self.logo_btn.clicked.connect(self.pick_logo)
+        self.logo_label = QLabel("nessuna immagine")
+        self.logo_label.setWordWrap(True)
+        self.logo_size = _spin(d.logo_size, 10, 150, 1)
+        self.logo_thr = _spin(0, 0, 255, 5, suffix="", decimals=0)
+        self.logo_thr.setSpecialValueText("automatica")
+        self.logo_thr.setToolTip("Sotto questa luminosità un pixel fa parte del logo (0 = scelta da sola)")
+        self.logo_inv = QCheckBox("Inverti (logo chiaro su fondo scuro)")
+        self.logo_name = QCheckBox("Nome sotto il logo")
         self.plate_w = _spin(256, 100, 500, 1, decimals=0)
         self.plate_d = _spin(256, 100, 500, 1, decimals=0)
 
@@ -199,6 +213,18 @@ class MainWindow(QMainWindow):
         form.addRow("Spessore tag NFC", self.nfc_t)
         text_group = QGroupBox("Scritta e forma")
         text_group.setLayout(form)
+
+        lform = QFormLayout()
+        lrow = QHBoxLayout()
+        lrow.addWidget(self.logo_btn)
+        lrow.addWidget(self.logo_label, 1)
+        lform.addRow(lrow)
+        lform.addRow("Larghezza logo", self.logo_size)
+        lform.addRow("Soglia", self.logo_thr)
+        lform.addRow("", self.logo_inv)
+        lform.addRow("", self.logo_name)
+        self.logo_group = QGroupBox("Logo")
+        self.logo_group.setLayout(lform)
 
         mform = QFormLayout()
         mform.addRow("Tipo", self.mount_box)
@@ -267,6 +293,7 @@ class MainWindow(QMainWindow):
         left.addWidget(QLabel("Anteprima di:"))
         left.addWidget(self.name_list)
         left.addWidget(text_group)
+        left.addWidget(self.logo_group)
         left.addWidget(mount_group)
         left.addWidget(color_group)
         left.addWidget(self.info)
@@ -288,7 +315,7 @@ class MainWindow(QMainWindow):
         left_scroll.setMinimumWidth(360)
         left_scroll.setMaximumWidth(470)
         # se manca spazio la casella va sotto la sua etichetta
-        for fl in (form, mform, cform):
+        for fl in (form, mform, cform, lform):
             fl.setRowWrapPolicy(QFormLayout.WrapLongRows)
         # le tendine non allargano la colonna oltre lo spazio disponibile
         for box in left_w.findChildren(QComboBox):
@@ -339,11 +366,14 @@ class MainWindow(QMainWindow):
         for w in (self.style_box, self.pattern_box):
             w.currentIndexChanged.connect(lambda _=None: (self._mount_changed(), self.schedule_update()))
         self.nfc.toggled.connect(lambda _=None: (self._mount_changed(), self.schedule_update()))
+        self.logo_inv.toggled.connect(lambda _=None: self.schedule_update())
+        self.logo_name.toggled.connect(lambda _=None: (self._mount_changed(), self.schedule_update(reset_camera=True)))
         for w in (self.font_box, self.mount_box, self.shape_box):
             w.currentIndexChanged.connect(lambda _=None: self.schedule_update(reset_camera=True))
         self.material.currentIndexChanged.connect(lambda _=None: self.schedule_update())
         for s in (self.cap, self.text_t, self.base_t, self.border, self.glass, self.slot_depth, self.stem, self.hook_len, self.shape_h, self.bold,
-                  self.key_hole, self.key_pos, self.pattern_size, self.nfc_d, self.nfc_t, self.price):
+                  self.key_hole, self.key_pos, self.pattern_size, self.nfc_d, self.nfc_t, self.price,
+                  self.logo_size, self.logo_thr):
             s.valueChanged.connect(lambda _=None: self.schedule_update())
         self.mount_box.currentIndexChanged.connect(self._mount_changed)
         self.shape_box.currentIndexChanged.connect(self._mount_changed)
@@ -364,7 +394,7 @@ class MainWindow(QMainWindow):
             text_thickness=self.text_t.value(),
             bold=self.bold.value(),
             uppercase=self.upper.isChecked(),
-            flat=self.flat.isChecked() and self.shape_box.currentData() == "nome",
+            flat=self.flat.isChecked() and self.shape_box.currentData() in ("nome", "logo"),
             descender=self.descender_box.currentData(),
             base_thickness=self.base_t.value(),
             border=self.border.value(),
@@ -382,6 +412,11 @@ class MainWindow(QMainWindow):
             pattern=self.pattern_box.currentData(),
             pattern_size=self.pattern_size.value(),
             nfc=self.nfc.isChecked(),
+            logo_path=self.logo_path,
+            logo_size=self.logo_size.value(),
+            logo_threshold=self.logo_thr.value(),
+            logo_invert=self.logo_inv.isChecked(),
+            logo_with_name=self.logo_name.isChecked(),
             nfc_diameter=self.nfc_d.value(),
             nfc_thickness=self.nfc_t.value(),
             base_color=self.base_color.color,
@@ -390,7 +425,23 @@ class MainWindow(QMainWindow):
 
     def current_name(self) -> str | None:
         item = self.name_list.currentItem()
-        return item.text() if item else None
+        if item:
+            return item.text()
+        # il logo da solo non ha bisogno di un nome
+        if self.shape_box.currentData() == "logo" and not self.logo_name.isChecked():
+            return "logo"
+        return None
+
+    def pick_logo(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Scegli il logo", "", LOGO_FORMATS)
+        if path:
+            self.set_logo(path)
+
+    def set_logo(self, path: str):
+        self.logo_path = path
+        self.logo_label.setText(Path(path).name if path else "nessuna immagine")
+        self.logo_label.setToolTip(path)
+        self.schedule_update(reset_camera=True)
 
     # --- eventi ---
     def _names_changed(self):
@@ -411,8 +462,8 @@ class MainWindow(QMainWindow):
         free = shape in NAME_SHAPES
         m = self.mount_box.currentData() if free else "fessura"
         self.mount_box.setEnabled(free)
-        flat = shape == "nome" and self.flat.isChecked()
-        self.flat.setEnabled(shape == "nome")
+        flat = shape in ("nome", "logo") and self.flat.isChecked()
+        self.flat.setEnabled(shape in ("nome", "logo"))
         self.cap.setEnabled(free)
         self.border.setEnabled(free and not flat)
         self.text_t.setEnabled(not flat)
@@ -425,6 +476,8 @@ class MainWindow(QMainWindow):
         self.stem.setEnabled(m == "anello")
         for w in (self.key_hole, self.key_side, self.key_pos):
             w.setEnabled(m == "portachiavi")
+        self.logo_group.setVisible(shape == "logo")
+        self.cap.setEnabled(free and (shape != "logo" or self.logo_name.isChecked()))
         faced = shape == "targhetta" or shape in MEDALS
         self.pattern_box.setEnabled(faced)
         self.pattern_size.setEnabled(faced and self.pattern_box.currentData() != "nessuno")
@@ -501,6 +554,11 @@ class MainWindow(QMainWindow):
                             (self.pattern_size, p.pattern_size), (self.nfc_d, p.nfc_diameter),
                             (self.nfc_t, p.nfc_thickness)):
             spin.setValue(value)
+        self.logo_size.setValue(p.logo_size)
+        self.logo_thr.setValue(p.logo_threshold)
+        self.logo_inv.setChecked(p.logo_invert)
+        self.logo_name.setChecked(p.logo_with_name)
+        self.set_logo(p.logo_path)
         self.upper.setChecked(p.uppercase)
         self.flat.setChecked(p.flat)
         self.nfc.setChecked(p.nfc)
