@@ -11,14 +11,20 @@ da agganciare al bordo di bicchieri, calici e tazze.
   per i font troppo sottili da stampare
 - Gancio laterale: le lettere che scendono sotto la riga (f, g, j, p, q, y)
   vengono gestite da sole accorciando il ritorno o tagliandone la coda
-- Forme: contorno del nome, targhetta rettangolare, albero di Natale, bastoncino di zucchero a strisce
+- Forme: contorno del nome, targhetta rettangolare, medagliette (tonda, ovale, cuore,
+  osso, gatto, orsetto), albero di Natale, bastoncino di zucchero a strisce
+- Scritta in rilievo, a filo nel secondo colore o incisa; motivi sulla faccia
+  (puntini, quadretti, strisce); tasca nascosta per un tag NFC
   (nelle ultime due il nome è in verticale e la fessura è già nel disegno)
 - Attacchi: fessura sul bordo, gancio laterale a U, anello per lo stelo, portachiavi
   (foro per l'anello con diametro, lato e posizione a scelta), nessuno
 - Spessore del bicchiere regolabile
-- Anteprima 3D ruotabile con le misure esterne (larghezza e altezza) in tempo reale
+- Anteprima 3D ruotabile con le misure esterne in tempo reale (mm, cm o pollici)
+  e viste rapide (iniziale, dall'alto, di lato)
+- Progetti salvabili (.rimtag) e pulsante «Casuale» per provare stili diversi
+- «Sistema sul piatto»: tutti i nomi in un solo 3MF/STL, su uno o più piatti
 - Esportazione in **STL** e **3MF** a più colori (nome e base su filamenti diversi)
-- Stima del filamento usato
+- Stima del filamento e del costo (PLA, PLA opaco, PLA seta, PETG, ABS)
 
 ## Scaricare l'app
 

@@ -81,6 +81,7 @@ class MeshViewer(QOpenGLWidget):
         self._last = QPoint()
         self._bounds: tuple[np.ndarray, np.ndarray] | None = None
         self.show_dimensions = True
+        self.unit = ("mm", 1.0)  # nome dell'unità e mm per unità
         self.reset_view()
 
     # --- dati ---
@@ -112,6 +113,22 @@ class MeshViewer(QOpenGLWidget):
         self._pending = []
         self._bounds = None
         self.update()
+
+    def view_top(self):
+        """Dall'alto, come sul piatto della stampante."""
+        self._yaw, self._pitch, self._zoom, self._pan = 0.0, 0.0, 1.0, [0.0, 0.0]
+        self.update()
+
+    def view_side(self):
+        """Di lato, per vedere spessori e rilievo."""
+        self._yaw, self._pitch, self._zoom, self._pan = 0.0, -88.0, 1.0, [0.0, 0.0]
+        self.update()
+
+    def format_length(self, mm: float) -> str:
+        name, per = self.unit
+        value = mm / per
+        decimals = 1 if name == "mm" else 2
+        return f"{value:.{decimals}f} {name}"
 
     def reset_view(self):
         self._yaw = self.DEFAULT_YAW
@@ -224,8 +241,8 @@ class MeshViewer(QOpenGLWidget):
         painter.drawLine(P(x1, y1), P(xq + ext, y1))
         painter.drawLine(P(xq, y0), P(xq, y1))
 
-        self._label(painter, P((x0 + x1) / 2, yq), f"{x1 - x0:.1f} mm")
-        self._label(painter, P(xq, (y0 + y1) / 2), f"{y1 - y0:.1f} mm")
+        self._label(painter, P((x0 + x1) / 2, yq), self.format_length(x1 - x0))
+        self._label(painter, P(xq, (y0 + y1) / 2), self.format_length(y1 - y0))
         painter.end()
 
     def _label(self, painter: QPainter, at: QPointF, text: str):

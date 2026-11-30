@@ -32,10 +32,16 @@ from .text2d import FONTS, as_polygons, text_outline
 MOUNTS = ("fessura", "gancio", "anello", "portachiavi", "nessuno")
 KEY_SIDES = ("sinistra", "destra", "sopra", "sotto")
 # forma della base: il contorno del nome o una sagoma con il nome in verticale
-SHAPES = ("nome", "targhetta", "albero", "bastoncino")
+# medagliette: sagome che si ingrandiscono attorno al nome
+MEDALS = ("tondo", "ovale", "cuore", "osso", "gatto", "orsetto")
+SHAPES = ("nome", "targhetta", *MEDALS, "albero", "bastoncino")
 # forme in cui il nome sta in orizzontale e si può scegliere l'attacco
-NAME_SHAPES = ("nome", "targhetta")
+NAME_SHAPES = ("nome", "targhetta", *MEDALS)
 DESCENDER_MODES = ("auto", "accorcia", "taglia", "abbassa")
+# come sta la scritta sulla base: sopra, a filo nel secondo colore, scavata
+TEXT_STYLES = ("rilievo", "intarsio", "incisa")
+PATTERNS = ("nessuno", "puntini", "quadretti", "strisce")
+MIN_COVER = 0.6  # mm di materiale minimo sopra e sotto le cavità
 
 
 @dataclass
@@ -71,6 +77,13 @@ class TagParams:
     key_wall: float = 2.5  # mm, materiale attorno al foro
     key_side: str = "sinistra"  # lato su cui sta il foro
     key_pos: float = 50.0  # % lungo il lato (0 = basso/sinistra, 100 = alto/destra)
+    text_style: str = "rilievo"
+    pattern: str = "nessuno"  # motivo sulla faccia di targhetta e medagliette
+    pattern_size: float = 4.0  # mm, passo del motivo
+    # tasca nascosta per un tag NFC (moneta adesiva o disco)
+    nfc: bool = False
+    nfc_diameter: float = 25.0  # mm (i tag NTAG215 «a moneta» sono da 25 mm)
+    nfc_thickness: float = 1.0  # mm
     base_color: str = "#1f2a44"
     text_color: str = "#f5f5f0"
 
@@ -83,6 +96,10 @@ class TagParams:
             raise ValueError(f"modo sconosciuto per le lettere sotto la riga: {self.descender}")
         if self.key_side not in KEY_SIDES:
             raise ValueError(f"lato del foro sconosciuto: {self.key_side}")
+        if self.pattern not in PATTERNS:
+            raise ValueError(f"motivo sconosciuto: {self.pattern}")
+        if self.text_style not in TEXT_STYLES:
+            raise ValueError(f"stile della scritta sconosciuto: {self.text_style}")
         if self.mount not in MOUNTS:
             raise ValueError(f"attacco sconosciuto: {self.mount}")
 
@@ -301,6 +318,97 @@ def _plate(p: TagParams, text: BaseGeometry) -> tuple[BaseGeometry, BaseGeometry
     return plate, hole
 
 
+def _unit_medal(kind: str) -> tuple[BaseGeometry, tuple[float, float]]:
+    """Sagoma di una medaglietta in unità arbitrarie e centro della zona del nome."""
+    circle = Point(0, 0).buffer(1, quad_segs=64)
+    if kind == "tondo":
+        return circle, (0, 0)
+    if kind == "ovale":
+        return affinity.scale(circle, 1.45, 1), (0, 0)
+    if kind == "cuore":
+        t = np.linspace(0, 2 * np.pi, 240)
+        x = 16 * np.sin(t) ** 3
+        y = 13 * np.cos(t) - 5 * np.cos(2 * t) - 2 * np.cos(3 * t) - np.cos(4 * t)
+        return Polygon(np.c_[x, y] / 17).buffer(0), (0, -0.12)
+    if kind == "osso":
+        knobs = [Point(sx * 1.2, sy * 0.4).buffer(0.48, quad_segs=32) for sx in (-1, 1) for sy in (-1, 1)]
+        return unary_union([box(-1.2, -0.5, 1.2, 0.5), *knobs]), (0, 0)
+    if kind == "gatto":
+        head = affinity.scale(circle, 1.1, 0.92)
+        ears = [Polygon([(sx * 0.95, 0.25), (sx * 0.82, 1.25), (sx * 0.2, 0.8)]) for sx in (-1, 1)]
+        return unary_union([head, *ears]), (0, -0.12)
+    if kind == "orsetto":
+        ears = [Point(sx * 0.76, 0.78).buffer(0.4, quad_segs=32) for sx in (-1, 1)]
+        return unary_union([circle, *ears]), (0, -0.1)
+    raise ValueError(kind)
+
+
+def _inner_hole(p: TagParams, shape: BaseGeometry, text: BaseGeometry, frame) -> Point | None:
+    """Cerca dentro la sagoma un posto per il foro, dal lato scelto.
+
+    Il foro deve avere una parete intera tutt'attorno e stare lontano dalle
+    lettere; lungo la retta che parte dal nome verso il lato scelto (al punto
+    `key_pos` % di quel lato) si prende il punto valido più vicino al bordo.
+    """
+    r_hole = p.key_hole / 2
+    inner = shape.buffer(-(r_hole + p.key_wall))
+    if inner.is_empty:
+        return None
+    excl = text.buffer(1.0 + r_hole)
+    x0, y0, x1, y1 = frame
+    sx0, sy0, sx1, sy1 = shape.bounds
+    t = min(max(p.key_pos, 0.0), 100.0) / 100.0
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    if p.key_side in ("sopra", "sotto"):
+        x = x0 + t * (x1 - x0)
+        start = (x, cy)
+        end = (x, sy1 + 1) if p.key_side == "sopra" else (x, sy0 - 1)
+    else:
+        y = y0 + t * (y1 - y0)
+        start = (cx, y)
+        end = (sx0 - 1, y) if p.key_side == "sinistra" else (sx1 + 1, y)
+    ok = LineString([start, end]).intersection(inner).difference(excl)
+    if ok.is_empty:
+        return None
+    # il più vicino possibile al bordo della sagoma, lontano dalle lettere
+    return nearest_points(Point(end), ok)[1]
+
+
+def _medal(p: TagParams, text: BaseGeometry) -> tuple[BaseGeometry, BaseGeometry | None]:
+    """Medaglietta: la sagoma più piccola che contiene il nome col suo margine.
+
+    Col portachiavi il foro va dentro la sagoma se c'è posto (la sagoma può
+    crescere fino al 60 %); altrimenti si restituisce None e si usa
+    l'orecchietta esterna.
+    """
+    unit, (ux, uy) = _unit_medal(p.shape)
+    margin = p.border + 1.5
+    tx0, ty0, tx1, ty1 = text.bounds
+    frame = (tx0 - margin, ty0 - margin, tx1 + margin, ty1 + margin)
+    need = box(*frame)
+    cx, cy = (tx0 + tx1) / 2, (ty0 + ty1) / 2
+
+    def placed(k):
+        return affinity.translate(affinity.scale(unit, k, k, origin=(0, 0)), cx - ux * k, cy - uy * k)
+
+    lo, hi = 0.1, 1000.0
+    for _ in range(40):  # la sagoma più piccola che contiene il nome
+        mid = (lo + hi) / 2
+        if placed(mid).contains(need):
+            hi = mid
+        else:
+            lo = mid
+    k0 = hi
+    if p.mount != "portachiavi":
+        return _smooth(placed(k0), 1.0), None
+    for grow in np.linspace(1.0, 1.6, 13):
+        shape = _smooth(placed(k0 * grow), 1.0)
+        c = _inner_hole(p, shape, text, frame)
+        if c is not None:
+            return shape, c.buffer(p.key_hole / 2, quad_segs=24)
+    return _smooth(placed(k0), 1.0), None
+
+
 def _ring(p: TagParams, base: BaseGeometry) -> tuple[BaseGeometry, BaseGeometry]:
     """Anello a C a sinistra, con l'apertura verso sinistra."""
     r_in = p.stem_diameter / 2
@@ -391,6 +499,36 @@ def _stripes(shape: BaseGeometry, width: float, spacing: float) -> BaseGeometry:
     return unary_union(bands).intersection(shape)
 
 
+def _pattern(p: TagParams, base: BaseGeometry, text: BaseGeometry) -> BaseGeometry:
+    """Motivo decorativo sulla faccia, lontano dal bordo, dai fori e dal nome.
+
+    Viene stampato come la scritta (in rilievo, a filo o inciso), quindi col
+    3MF prende il secondo colore.
+    """
+    area = base.buffer(-1.2).difference(text.buffer(1.5, join_style="round"))
+    if area.is_empty:
+        return Polygon()
+    step = max(p.pattern_size, 2.0)
+    minx, miny, maxx, maxy = area.bounds
+    xs = np.arange(minx - step, maxx + step, step)
+    ys = np.arange(miny - step, maxy + step, step)
+    if p.pattern == "puntini":
+        r = step * 0.22
+        marks = [Point(x + (step / 2 if j % 2 else 0), y).buffer(r, quad_segs=8)
+                 for j, y in enumerate(ys) for x in xs]
+        # solo puntini interi: quelli tagliati dal bordo sembrano errori
+        pat = unary_union([m for m in marks if area.contains(m)])
+    elif p.pattern == "quadretti":
+        half = step / 2
+        marks = [box(x, y, x + half, y + half) for i, x in enumerate(np.arange(minx - step, maxx + step, half))
+                 for j, y in enumerate(np.arange(miny - step, maxy + step, half)) if (i + j) % 2 == 0]
+        pat = unary_union(marks).intersection(area)
+    else:
+        pat = _stripes(area, step * 0.4, step)
+    # niente briciole troppo piccole da stampare
+    return unary_union([g for g in as_polygons(pat) if g.area > 0.6])
+
+
 def _fit_vertical_text(p: TagParams, area: BaseGeometry, warnings: list[str]) -> BaseGeometry:
     """Nome ruotato di 90° (si legge dal basso in alto), il più grande possibile dentro `area`."""
     ax0, ay0, ax1, ay1 = area.bounds
@@ -429,17 +567,38 @@ def _build_shape(p: TagParams) -> TagModel:
     return _finish(p, top, base, warnings)
 
 
-def _finish(p: TagParams, text: BaseGeometry, base: BaseGeometry, warnings: list[str]) -> TagModel:
+def _finish(p: TagParams, text: BaseGeometry, base: BaseGeometry, warnings: list[str],
+            name_only: BaseGeometry | None = None) -> TagModel:
     base = base.buffer(0)
     # la scritta deve stare sulla base
     text = text.intersection(base).buffer(0)
 
-    base3d = _to_cross_section(base).extrude(p.base_thickness)
-    if p.text_thickness > 0 and not text.is_empty:
-        text3d = _to_cross_section(text).extrude(p.text_thickness).translate((0, 0, p.base_thickness))
-    else:
+    bt = p.base_thickness
+    base3d = _to_cross_section(base).extrude(bt)
+    depth = 0.0  # quanto la scritta entra nella base (intarsio e incisa)
+    if p.text_thickness <= 0 or text.is_empty:
         # senza rilievo la scritta non è un pezzo a sé: tutto è un solo solido
         text3d = m3d.Manifold()
+    elif p.text_style == "rilievo":
+        text3d = _to_cross_section(text).extrude(p.text_thickness).translate((0, 0, bt))
+    else:
+        depth = min(p.text_thickness, bt - MIN_COVER)
+        if depth <= 0.1:
+            raise ValueError("base troppo sottile per scritta a filo o incisa")
+        if depth < p.text_thickness - 1e-6:
+            warnings.append(f"profondità della scritta ridotta a {depth:.1f} mm: la base è sottile")
+        pocket = _to_cross_section(text).extrude(depth + 0.01).translate((0, 0, bt - depth))
+        base3d = base3d - pocket
+        if p.text_style == "intarsio":
+            # stessa sagoma nel secondo colore, a filo con la base
+            text3d = _to_cross_section(text).extrude(depth).translate((0, 0, bt - depth))
+        else:
+            text3d = m3d.Manifold()
+
+    if p.nfc:
+        # la tasca va sotto il nome, non sotto il motivo decorativo
+        ref = text if name_only is None else name_only.intersection(base)
+        base3d = _nfc_pocket(p, base, ref, base3d, depth, warnings)
 
     # centra sul piatto: angolo in basso a sinistra in (0, 0)
     minx, miny, _, _ = base.bounds
@@ -449,6 +608,35 @@ def _finish(p: TagParams, text: BaseGeometry, base: BaseGeometry, warnings: list
     text = affinity.translate(text, -minx, -miny)
 
     return TagModel(p, text, base, base3d, text3d, warnings)
+
+
+def _nfc_pocket(p: TagParams, base: BaseGeometry, text: BaseGeometry, base3d: m3d.Manifold,
+                depth: float, warnings: list[str]) -> m3d.Manifold:
+    """Scava una tasca chiusa per il tag NFC dentro la base.
+
+    La tasca sta sotto il centro della scritta; sopra restano almeno MIN_COVER
+    mm (più la profondità della scritta a filo o incisa). Durante la stampa
+    bisogna mettere in pausa sopra la tasca e inserire il tag.
+    """
+    cover = MIN_COVER + depth
+    floor = p.base_thickness - cover - p.nfc_thickness
+    if floor < MIN_COVER:
+        need = 2 * MIN_COVER + depth + p.nfc_thickness
+        warnings.append(f"tag NFC non inserito: la base deve essere spessa almeno {need:.1f} mm")
+        return base3d
+    r = p.nfc_diameter / 2 + 0.2  # un filo di gioco
+    ref = text if not text.is_empty else base
+    tx0, ty0, tx1, ty1 = ref.bounds
+    c = Point((tx0 + tx1) / 2, (ty0 + ty1) / 2)
+    if not base.buffer(-1.2).contains(c.buffer(r)):
+        c = base.buffer(-1.2 - r).representative_point() if not base.buffer(-1.2 - r).is_empty else None
+    if c is None:
+        warnings.append(f"tag NFC da {p.nfc_diameter:.0f} mm non entra: targhetta troppo piccola")
+        return base3d
+    disc = _to_cross_section(c.buffer(r, quad_segs=32)).extrude(p.nfc_thickness).translate((0, 0, floor))
+    warnings.append(f"tag NFC: metti in pausa la stampa a {floor + p.nfc_thickness:.2f} mm "
+                    "e inserisci il tag nella tasca")
+    return base3d - disc
 
 
 def build_tag(p: TagParams) -> TagModel:
@@ -463,7 +651,7 @@ def build_tag(p: TagParams) -> TagModel:
             m.warnings += warnings_shape
             return m
         return _build_shape(p)
-    if p.shape == "targhetta" and (p.flat or p.text_thickness <= 0):
+    if (p.shape == "targhetta" or p.shape in MEDALS) and (p.flat or p.text_thickness <= 0):
         p = replace(p, flat=False)
         warnings.append("sulla targhetta il nome si vede solo in rilievo: metti un rilievo sopra 0")
     if p.flat:
@@ -481,8 +669,8 @@ def build_tag(p: TagParams) -> TagModel:
     warnings += _thin_warning(text)
 
     key_done = False
-    if p.shape == "targhetta":
-        base, hole = _plate(p, text)
+    if p.shape == "targhetta" or p.shape in MEDALS:
+        base, hole = _plate(p, text) if p.shape == "targhetta" else _medal(p, text)
         n_pieces = 1
         if hole is not None:  # foro già dentro la targhetta
             base = base.difference(hole)
@@ -525,6 +713,10 @@ def build_tag(p: TagParams) -> TagModel:
         # se la prima lettera non arriva all'anello (es. la Z), un ponticello li unisce
         base = _connect(base, p.ring_width)
 
+    if p.pattern != "nessuno" and (p.shape == "targhetta" or p.shape in MEDALS):
+        deco = _pattern(p, base, text)
+        if not deco.is_empty:
+            return _finish(p, unary_union([text, deco]), base, warnings, name_only=text)
     return _finish(p, text, base, warnings)
 
 
@@ -538,8 +730,13 @@ def mesh_arrays(man: m3d.Manifold) -> tuple[np.ndarray, np.ndarray]:
 
 
 # densità in g/cm³ dei filamenti comuni
-DENSITY = {"PLA": 1.24, "PETG": 1.27, "ABS": 1.04}
+DENSITY = {"PLA": 1.24, "PLA opaco": 1.31, "PLA seta": 1.24, "PETG": 1.27, "ABS": 1.04}
 
 
 def filament_grams(model: TagModel, material: str = "PLA", infill_factor: float = 1.0) -> float:
     return model.volume_mm3() / 1000.0 * DENSITY[material] * infill_factor
+
+
+def filament_cost(grams: float, price_per_kg: float) -> float:
+    """Costo del filamento in euro (o nella valuta del prezzo al kg)."""
+    return grams / 1000.0 * price_per_kg

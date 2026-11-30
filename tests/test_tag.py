@@ -6,7 +6,12 @@ from shapely.geometry import Polygon
 import pytest
 
 from rimtag.export import write_3mf, write_stl
-from rimtag.tag import DESCENDER_MODES, KEY_SIDES, MOUNTS, NAME_SHAPES, SHAPES, TagParams, build_tag, as_polygons
+from rimtag.export import arrange, write_plate_3mf, write_plate_stl
+from rimtag.project import load_project, save_project
+from rimtag.tag import (
+    DESCENDER_MODES, KEY_SIDES, MEDALS, MOUNTS, NAME_SHAPES, PATTERNS, SHAPES, TEXT_STYLES, TagParams,
+    as_polygons, build_tag,
+)
 from rimtag.text2d import FONTS
 
 
@@ -89,3 +94,63 @@ def test_portachiavi(shape, side, pos, hole):
     # c'è un foro del diametro giusto (± 0,2 mm) e la scritta non lo tocca
     holes = [Polygon(r) for g in as_polygons(m.base2d) for r in g.interiors]
     assert any(abs(2 * (h.area / 3.14159) ** 0.5 - hole) < 0.2 for h in holes)
+
+
+@pytest.mark.parametrize("shape", MEDALS)
+@pytest.mark.parametrize("side", KEY_SIDES)
+def test_medagliette_col_foro(shape, side):
+    m = build_tag(TagParams(name="Rex", font="Lobster", shape=shape, mount="portachiavi", key_side=side))
+    assert len(m.combined().decompose()) == 1
+    x0, y0, x1, y1 = m.base2d.bounds
+    assert max(x1 - x0, y1 - y0) < 130  # la sagoma non esplode per far posto al foro
+    holes = [Polygon(r) for g in as_polygons(m.base2d) for r in g.interiors]
+    assert any(abs(2 * (h.area / 3.14159) ** 0.5 - 4.5) < 0.2 for h in holes)
+
+
+@pytest.mark.parametrize("style", TEXT_STYLES)
+@pytest.mark.parametrize("pattern", PATTERNS)
+def test_stili_e_motivi(tmp_path, style, pattern):
+    m = build_tag(TagParams(name="GABRY", font="Anton (stampatello)", shape="targhetta",
+                            mount="portachiavi", text_style=style, pattern=pattern, base_thickness=2.4))
+    assert len(m.combined().decompose()) == 1
+    assert m.text.is_empty() == (style == "incisa")
+    write_3mf(m, tmp_path / "s.3mf")
+    if style != "rilievo":
+        # a filo e incisa non superano lo spessore della base
+        assert m.combined().bounding_box()[5] <= 2.4 + 1e-6
+
+
+def test_tasca_nfc():
+    p = TagParams(name="REX", font="Anton (stampatello)", shape="tondo", mount="portachiavi",
+                  key_side="sopra", base_thickness=3.6, nfc=True, cap_height=22)
+    m = build_tag(p)
+    assert any("pausa" in w for w in m.warnings)
+    full = build_tag(TagParams(**{**p.__dict__, "nfc": False}))
+    tasca = 3.14159 * (25.4 / 2) ** 2 * 1.0
+    assert abs((full.volume_mm3() - m.volume_mm3()) - tasca) < tasca * 0.05
+    # base troppo sottile: niente tasca e un avviso
+    thin = build_tag(TagParams(**{**p.__dict__, "base_thickness": 2.0}))
+    assert any("almeno" in w for w in thin.warnings)
+
+
+def test_piatto(tmp_path):
+    models = [build_tag(TagParams(name=n, shape="targhetta", mount="portachiavi")) for n in
+              ["Anna", "Bea", "Carlo", "Dario", "Elena", "Franco", "Gino", "Ivo"]]
+    plates = arrange(models, 120, 120)
+    assert sum(len(p) for p in plates) == len(models)
+    for items in plates:
+        for m, dx, dy in items:
+            x0, y0, x1, y1 = m.base2d.bounds
+            assert dx >= 0 and dy >= 0 and dx + x1 <= 120 and dy + y1 <= 120
+    write_plate_3mf(plates[0], tmp_path / "p.3mf")
+    write_plate_stl(plates[0], tmp_path / "p.stl")
+
+
+def test_progetto(tmp_path):
+    p = TagParams(name="x", font="Satisfy", shape="cuore", mount="portachiavi", pattern="puntini",
+                  text_style="intarsio", key_hole=5.0, base_color="#123456")
+    save_project(tmp_path / "p.rimtag", ["Anna", "Bea"], p, {"prezzo": 25})
+    names, q, extra = load_project(tmp_path / "p.rimtag")
+    assert names == ["Anna", "Bea"] and extra["prezzo"] == 25
+    assert (q.font, q.shape, q.pattern, q.text_style, q.key_hole, q.base_color) == \
+        ("Satisfy", "cuore", "puntini", "intarsio", 5.0, "#123456")

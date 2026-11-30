@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import random
 import sys
 import traceback
 from pathlib import Path
@@ -17,17 +18,48 @@ from PySide6.QtWidgets import (
 
 from . import __version__
 from .cli import safe_filename
-from .export import write_3mf, write_stl
-from .tag import DENSITY, DESCENDER_MODES, KEY_SIDES, MOUNTS, NAME_SHAPES, SHAPES, TagParams, build_tag, filament_grams, mesh_arrays
+from .export import arrange, write_3mf, write_plate_3mf, write_plate_stl, write_stl
+from .project import load_project, save_project
+from .tag import (
+    DENSITY, DESCENDER_MODES, KEY_SIDES, MEDALS, MOUNTS, NAME_SHAPES, PATTERNS, SHAPES, TEXT_STYLES,
+    TagParams, build_tag, filament_cost, filament_grams, mesh_arrays,
+)
 from .text2d import FONTS
 from .viewer import MeshViewer
 
 SHAPE_LABELS = {
     "nome": "Contorno del nome",
     "targhetta": "Targhetta rettangolare",
+    "tondo": "Medaglietta tonda",
+    "ovale": "Medaglietta ovale",
+    "cuore": "Cuore",
+    "osso": "Osso",
+    "gatto": "Gatto",
+    "orsetto": "Orsetto",
     "albero": "Albero di Natale",
     "bastoncino": "Bastoncino di zucchero",
 }
+
+STYLE_LABELS = {
+    "rilievo": "In rilievo",
+    "intarsio": "A filo, secondo colore",
+    "incisa": "Incisa",
+}
+
+PATTERN_LABELS = {
+    "nessuno": "Nessuno",
+    "puntini": "Puntini",
+    "quadretti": "Quadretti",
+    "strisce": "Strisce",
+}
+
+UNITS = {"mm": 1.0, "cm": 10.0, "in": 25.4}
+
+# colori per «Casuale»: coppie base / scritta che si leggono bene
+RANDOM_COLORS = [
+    ("#1f2a44", "#f5f5f0"), ("#c0392b", "#ffffff"), ("#f2c14e", "#1b1b1b"), ("#2e7d32", "#f5f5f0"),
+    ("#e84a8a", "#ffffff"), ("#111111", "#e0b04f"), ("#ffffff", "#1f2a44"), ("#3a86ff", "#ffffff"),
+]
 
 DESCENDER_LABELS = {
     "auto": "Automatico",
@@ -102,7 +134,7 @@ class MainWindow(QMainWindow):
         d = TagParams()
         self.cap = _spin(d.cap_height, 5, 40, 0.5)
         self.shape_h = _spin(d.shape_height, 40, 150, 1)
-        self.flat = QCheckBox("Lettere piatte (senza rilievo né bordo)")
+        self.flat = QCheckBox("Lettere piatte, senza bordo")
         self.flat.setToolTip("Un solo pezzo a un colore: le lettere stesse formano la targhetta")
         self.upper = QCheckBox("Tutto maiuscolo")
         self.upper.setToolTip("Le maiuscole non scendono sotto la riga: il gancio resta attaccato al nome")
@@ -132,6 +164,21 @@ class MainWindow(QMainWindow):
         self.text_color = ColorButton(d.text_color)
         self.material = QComboBox()
         self.material.addItems(list(DENSITY))
+        self.price = _spin(20.0, 0, 200, 1, suffix=" €/kg", decimals=0)
+        self.style_box = QComboBox()
+        for st in TEXT_STYLES:
+            self.style_box.addItem(STYLE_LABELS[st], st)
+        self.style_box.setToolTip("A filo: la scritta entra nella base, nel secondo colore. Incisa: scavata, un colore.")
+        self.pattern_box = QComboBox()
+        for pt in PATTERNS:
+            self.pattern_box.addItem(PATTERN_LABELS[pt], pt)
+        self.pattern_size = _spin(d.pattern_size, 2, 10, 0.5)
+        self.nfc = QCheckBox("Tasca nascosta per tag NFC")
+        self.nfc.setToolTip("Una cavità chiusa dentro la base: si mette in pausa la stampa e si inserisce il tag")
+        self.nfc_d = _spin(d.nfc_diameter, 10, 40, 0.5)
+        self.nfc_t = _spin(d.nfc_thickness, 0.3, 3, 0.1)
+        self.plate_w = _spin(256, 100, 500, 1, decimals=0)
+        self.plate_d = _spin(256, 100, 500, 1, decimals=0)
 
         form = QFormLayout()
         form.addRow("Forma", self.shape_box)
@@ -141,10 +188,16 @@ class MainWindow(QMainWindow):
         form.addRow("", self.flat)
         form.addRow("", self.upper)
         form.addRow("Ingrossa lettere", self.bold)
-        form.addRow("Rilievo scritta", self.text_t)
+        form.addRow("Stile scritta", self.style_box)
+        form.addRow("Rilievo / profondità", self.text_t)
         form.addRow("Spessore base", self.base_t)
         form.addRow("Bordo attorno", self.border)
-        text_group = QGroupBox("Scritta")
+        form.addRow("Motivo sulla faccia", self.pattern_box)
+        form.addRow("Passo del motivo", self.pattern_size)
+        form.addRow("", self.nfc)
+        form.addRow("Diametro tag NFC", self.nfc_d)
+        form.addRow("Spessore tag NFC", self.nfc_t)
+        text_group = QGroupBox("Scritta e forma")
         text_group.setLayout(form)
 
         mform = QFormLayout()
@@ -170,6 +223,12 @@ class MainWindow(QMainWindow):
         row.addStretch()
         cform.addRow(row)
         cform.addRow("Materiale", self.material)
+        cform.addRow("Prezzo filamento", self.price)
+        prow = QHBoxLayout()
+        prow.addWidget(self.plate_w)
+        prow.addWidget(QLabel("×"))
+        prow.addWidget(self.plate_d)
+        cform.addRow("Piatto stampante", prow)
         color_group = QGroupBox("Colori e filamento")
         color_group.setLayout(cform)
 
@@ -182,12 +241,27 @@ class MainWindow(QMainWindow):
 
         self.btn_stl = QPushButton("Esporta STL…")
         self.btn_3mf = QPushButton("Esporta 3MF a due colori…")
-        self.btn_all = QPushButton("Esporta tutti i nomi…")
+        self.btn_all = QPushButton("Esporta tutti i nomi (un file per nome)…")
+        self.btn_plate = QPushButton("Sistema tutti i nomi sul piatto…")
+        self.btn_plate.setToolTip("Un solo 3MF (e STL) con tutti i nomi disposti sul piatto; se non ci stanno, più piatti")
         self.btn_stl.clicked.connect(lambda: self.export_one("stl"))
         self.btn_3mf.clicked.connect(lambda: self.export_one("3mf"))
         self.btn_all.clicked.connect(self.export_all)
+        self.btn_plate.clicked.connect(self.export_plate)
+        self.btn_save = QPushButton("Salva progetto…")
+        self.btn_open = QPushButton("Apri progetto…")
+        self.btn_random = QPushButton("Casuale")
+        self.btn_random.setToolTip("Prova a caso font, colori, stile e motivo")
+        self.btn_save.clicked.connect(self.save_project)
+        self.btn_open.clicked.connect(self.open_project)
+        self.btn_random.clicked.connect(self.randomize)
 
         left = QVBoxLayout()
+        top = QHBoxLayout()
+        top.addWidget(self.btn_open)
+        top.addWidget(self.btn_save)
+        top.addWidget(self.btn_random)
+        left.addLayout(top)
         left.addWidget(QLabel("<b>Nomi</b> (uno per riga)"))
         left.addWidget(self.names)
         left.addWidget(QLabel("Anteprima di:"))
@@ -201,6 +275,7 @@ class MainWindow(QMainWindow):
         left.addWidget(self.btn_stl)
         left.addWidget(self.btn_3mf)
         left.addWidget(self.btn_all)
+        left.addWidget(self.btn_plate)
         left_w = QWidget()
         left_w.setLayout(left)
         # i comandi scorrono: così la finestra non chiede più spazio dello
@@ -210,16 +285,42 @@ class MainWindow(QMainWindow):
         left_scroll.setWidgetResizable(True)
         left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         left_scroll.setFrameShape(QScrollArea.NoFrame)
-        left_scroll.setMinimumWidth(340)
-        left_scroll.setMaximumWidth(430)
+        left_scroll.setMinimumWidth(360)
+        left_scroll.setMaximumWidth(470)
+        # se manca spazio la casella va sotto la sua etichetta
+        for fl in (form, mform, cform):
+            fl.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        # le tendine non allargano la colonna oltre lo spazio disponibile
+        for box in left_w.findChildren(QComboBox):
+            box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(10)
 
         # --- anteprima 3D ---
         self.viewer = MeshViewer(self)
         self.viewer.setToolTip("Sinistro: ruota · Destro: sposta · Rotella: zoom · Doppio clic: vista iniziale")
 
+        bar = QHBoxLayout()
+        for label, slot in (("Vista iniziale", self.viewer.reset_view), ("Dall'alto", self.viewer.view_top),
+                            ("Di lato", self.viewer.view_side)):
+            b = QPushButton(label)
+            b.clicked.connect(slot)
+            bar.addWidget(b)
+        bar.addStretch()
+        bar.addWidget(QLabel("Unità"))
+        self.unit_box = QComboBox()
+        self.unit_box.addItems(list(UNITS))
+        self.unit_box.currentTextChanged.connect(self._unit_changed)
+        bar.addWidget(self.unit_box)
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 0, 0, 0)
+        right.addLayout(bar)
+        right.addWidget(self.viewer, 1)
+        right_w = QWidget()
+        right_w.setLayout(right)
+
         split = QSplitter()
         split.addWidget(left_scroll)
-        split.addWidget(self.viewer)
+        split.addWidget(right_w)
         split.setStretchFactor(1, 1)
         self.setCentralWidget(split)
 
@@ -235,11 +336,14 @@ class MainWindow(QMainWindow):
         self.key_side.currentIndexChanged.connect(lambda _=None: self.schedule_update())
         self.flat.toggled.connect(lambda _=None: (self._mount_changed(), self.schedule_update()))
         self.descender_box.currentIndexChanged.connect(lambda _=None: self.schedule_update())
+        for w in (self.style_box, self.pattern_box):
+            w.currentIndexChanged.connect(lambda _=None: (self._mount_changed(), self.schedule_update()))
+        self.nfc.toggled.connect(lambda _=None: (self._mount_changed(), self.schedule_update()))
         for w in (self.font_box, self.mount_box, self.shape_box):
             w.currentIndexChanged.connect(lambda _=None: self.schedule_update(reset_camera=True))
         self.material.currentIndexChanged.connect(lambda _=None: self.schedule_update())
         for s in (self.cap, self.text_t, self.base_t, self.border, self.glass, self.slot_depth, self.stem, self.hook_len, self.shape_h, self.bold,
-                  self.key_hole, self.key_pos):
+                  self.key_hole, self.key_pos, self.pattern_size, self.nfc_d, self.nfc_t, self.price):
             s.valueChanged.connect(lambda _=None: self.schedule_update())
         self.mount_box.currentIndexChanged.connect(self._mount_changed)
         self.shape_box.currentIndexChanged.connect(self._mount_changed)
@@ -274,6 +378,12 @@ class MainWindow(QMainWindow):
             key_side=self.key_side.currentData(),
             key_pos=self.key_pos.value(),
             hook_length=self.hook_len.value(),
+            text_style=self.style_box.currentData(),
+            pattern=self.pattern_box.currentData(),
+            pattern_size=self.pattern_size.value(),
+            nfc=self.nfc.isChecked(),
+            nfc_diameter=self.nfc_d.value(),
+            nfc_thickness=self.nfc_t.value(),
             base_color=self.base_color.color,
             text_color=self.text_color.color,
         )
@@ -315,6 +425,101 @@ class MainWindow(QMainWindow):
         self.stem.setEnabled(m == "anello")
         for w in (self.key_hole, self.key_side, self.key_pos):
             w.setEnabled(m == "portachiavi")
+        faced = shape == "targhetta" or shape in MEDALS
+        self.pattern_box.setEnabled(faced)
+        self.pattern_size.setEnabled(faced and self.pattern_box.currentData() != "nessuno")
+        self.style_box.setEnabled(not flat)
+        self.nfc_d.setEnabled(self.nfc.isChecked())
+        self.nfc_t.setEnabled(self.nfc.isChecked())
+        self.text_color.setEnabled(not flat and self.style_box.currentData() != "incisa")
+
+    def _unit_changed(self, unit: str):
+        self.viewer.unit = (unit, UNITS[unit])
+        self.viewer.update()
+        self.schedule_update()
+
+    # --- progetto ---
+    def _extra(self) -> dict:
+        return {"materiale": self.material.currentText(), "prezzo": self.price.value(),
+                "unita": self.unit_box.currentText(), "piatto": [self.plate_w.value(), self.plate_d.value()]}
+
+    def save_project(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Salva progetto", "progetto.rimtag", "Progetto RimTag (*.rimtag)")
+        if not path:
+            return
+        if not path.endswith(".rimtag"):
+            path += ".rimtag"
+        names = self.name_lines()
+        try:
+            save_project(path, names, self.params_for(names[0] if names else "Nome"), self._extra())
+        except Exception as e:
+            QMessageBox.critical(self, "Salvataggio non riuscito", str(e))
+            return
+        self.statusBar().showMessage(f"Progetto salvato in {path}", 5000)
+
+    def open_project(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Apri progetto", "", "Progetto RimTag (*.rimtag)")
+        if not path:
+            return
+        try:
+            names, p, extra = load_project(path)
+        except Exception as e:
+            QMessageBox.critical(self, "Apertura non riuscita", str(e))
+            return
+        self.apply_params(p)
+        if names:
+            self.names.setPlainText("\n".join(names))
+        if extra.get("materiale") in DENSITY:
+            self.material.setCurrentText(extra["materiale"])
+        if "prezzo" in extra:
+            self.price.setValue(float(extra["prezzo"]))
+        if extra.get("unita") in UNITS:
+            self.unit_box.setCurrentText(extra["unita"])
+        if isinstance(extra.get("piatto"), list) and len(extra["piatto"]) == 2:
+            self.plate_w.setValue(float(extra["piatto"][0]))
+            self.plate_d.setValue(float(extra["piatto"][1]))
+        self.statusBar().showMessage(f"Aperto {path}", 5000)
+
+    def apply_params(self, p: TagParams):
+        """Riporta nella finestra tutte le impostazioni di `p` (tranne il nome)."""
+        def combo(box, value):
+            i = box.findData(value)
+            if i >= 0:
+                box.setCurrentIndex(i)
+        self.font_box.setCurrentText(p.font)
+        combo(self.shape_box, p.shape)
+        combo(self.mount_box, p.mount)
+        combo(self.descender_box, p.descender)
+        combo(self.key_side, p.key_side)
+        combo(self.style_box, p.text_style)
+        combo(self.pattern_box, p.pattern)
+        for spin, value in ((self.cap, p.cap_height), (self.text_t, p.text_thickness), (self.base_t, p.base_thickness),
+                            (self.border, p.border), (self.bold, p.bold), (self.shape_h, p.shape_height),
+                            (self.glass, p.glass_thickness), (self.slot_depth, p.slot_depth),
+                            (self.stem, p.stem_diameter), (self.hook_len, p.hook_length),
+                            (self.key_hole, p.key_hole), (self.key_pos, p.key_pos),
+                            (self.pattern_size, p.pattern_size), (self.nfc_d, p.nfc_diameter),
+                            (self.nfc_t, p.nfc_thickness)):
+            spin.setValue(value)
+        self.upper.setChecked(p.uppercase)
+        self.flat.setChecked(p.flat)
+        self.nfc.setChecked(p.nfc)
+        self.base_color.set_color(p.base_color)
+        self.text_color.set_color(p.text_color)
+        self._mount_changed()
+        self.schedule_update(reset_camera=True)
+
+    def randomize(self):
+        """Prova a caso font, colori, stile della scritta e (se c'è la faccia) motivo."""
+        self.font_box.setCurrentText(random.choice(list(FONTS)))
+        base, text = random.choice(RANDOM_COLORS)
+        self.base_color.set_color(base)
+        self.text_color.set_color(text)
+        if self.style_box.isEnabled():
+            self.style_box.setCurrentIndex(random.randrange(2))  # rilievo o a filo: il nome resta a colori
+        if self.pattern_box.isEnabled():
+            self.pattern_box.setCurrentIndex(random.randrange(len(PATTERNS)))
+        self.schedule_update(reset_camera=True)
 
     def _toggle_dims(self, on: bool):
         self.viewer.show_dimensions = on
@@ -345,9 +550,13 @@ class MainWindow(QMainWindow):
         self._reset_camera = False
 
         minx, miny, maxx, maxy = self.model.base2d.bounds
-        h = p.base_thickness + p.text_thickness
+        raised = p.text_thickness if p.text_style == "rilievo" and not self.model.text.is_empty() else 0.0
+        h = p.base_thickness + raised
         g = filament_grams(self.model, self.material.currentText())
-        text = f"<b>{name}</b>: {maxx - minx:.1f} × {maxy - miny:.1f} × {h:.1f} mm<br>~{g:.1f} g di {self.material.currentText()} (pieno)"
+        cost = filament_cost(g, self.price.value())
+        fl = self.viewer.format_length
+        text = (f"<b>{name}</b>: {fl(maxx - minx)} × {fl(maxy - miny)} × {fl(h)}<br>"
+                f"~{g:.1f} g di {self.material.currentText()} (pieno), circa {cost:.2f} €")
         for w in self.model.warnings:
             text += f"<br><span style='color:#a60'>⚠ {w}</span>"
         self.info.setText(text)
@@ -370,6 +579,33 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Esportazione non riuscita", str(e))
             return
         self.statusBar().showMessage(f"Salvato {path}", 5000)
+
+    def export_plate(self):
+        names = self.name_lines()
+        if not names:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Sistema sul piatto", "piatto.3mf", "3MF (*.3mf)")
+        if not path:
+            return
+        stem = Path(path).with_suffix("")
+        models, errors = [], []
+        for n in names:
+            try:
+                models.append(build_tag(self.params_for(n)))
+            except Exception as e:
+                errors.append(f"{n}: {e}")
+        plates = arrange(models, self.plate_w.value(), self.plate_d.value()) if models else []
+        written = []
+        for i, items in enumerate(plates, 1):
+            out = stem if len(plates) == 1 else Path(f"{stem}_{i}")
+            write_plate_3mf(items, out.with_suffix(".3mf"))
+            write_plate_stl(items, out.with_suffix(".stl"))
+            written.append(out.with_suffix(".3mf").name)
+        if errors:
+            QMessageBox.warning(self, "Alcuni nomi non sono riusciti", "\n".join(errors))
+        if written:
+            what = "1 piatto" if len(written) == 1 else f"{len(written)} piatti"
+            self.statusBar().showMessage(f"{len(models)} nomi su {what}: {', '.join(written)}", 8000)
 
     def export_all(self):
         names = self.name_lines()

@@ -5,10 +5,14 @@ from __future__ import annotations
 
 import argparse
 import re
+from dataclasses import replace
 from pathlib import Path
 
-from .export import write_3mf, write_stl
-from .tag import DESCENDER_MODES, KEY_SIDES, MOUNTS, SHAPES, TagParams, build_tag, filament_grams
+from .export import arrange, write_3mf, write_plate_3mf, write_plate_stl, write_stl
+from .project import load_project
+from .tag import (
+    DESCENDER_MODES, KEY_SIDES, MOUNTS, PATTERNS, SHAPES, TEXT_STYLES, TagParams, build_tag, filament_grams,
+)
 from .text2d import FONTS
 
 
@@ -18,9 +22,10 @@ def safe_filename(name: str) -> str:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="rimtag", description=__doc__)
-    ap.add_argument("names", nargs="+")
+    ap.add_argument("names", nargs="*", help="nomi (oppure --project)")
+    ap.add_argument("--project", type=Path, help="progetto .rimtag: nomi e impostazioni")
     ap.add_argument("--font", choices=list(FONTS), default="Pacifico")
-    ap.add_argument("--shape", choices=SHAPES, default="nome", help="nome, albero o bastoncino")
+    ap.add_argument("--shape", choices=SHAPES, default="nome", help="forma della targhetta")
     ap.add_argument("--shape-height", type=float, default=75.0, help="altezza di albero e bastoncino in mm")
     ap.add_argument("--mount", choices=MOUNTS, default="fessura")
     ap.add_argument("--height", type=float, default=12.0, help="altezza maiuscole in mm")
@@ -34,24 +39,53 @@ def main(argv=None) -> int:
     ap.add_argument("--key-hole", type=float, default=4.5, help="portachiavi: diametro del foro in mm")
     ap.add_argument("--key-side", choices=KEY_SIDES, default="sinistra", help="portachiavi: lato del foro")
     ap.add_argument("--key-pos", type=float, default=50.0, help="portachiavi: punto sul lato in %% (0-100)")
+    ap.add_argument("--style", choices=TEXT_STYLES, default="rilievo", help="scritta in rilievo, a filo o incisa")
+    ap.add_argument("--depth", type=float, default=1.0, help="rilievo o profondità della scritta in mm")
+    ap.add_argument("--base", type=float, default=2.0, help="spessore della base in mm")
+    ap.add_argument("--pattern", choices=PATTERNS, default="nessuno", help="motivo su targhetta e medagliette")
+    ap.add_argument("--nfc", action="store_true", help="tasca nascosta per un tag NFC")
+    ap.add_argument("--plate", nargs=2, type=float, metavar=("LARGH", "PROF"),
+                    help="sistema tutti i nomi su piatti di questa misura (mm) invece di un file per nome")
     ap.add_argument("--stem", type=float, default=7.0, help="diametro dello stelo in mm")
     ap.add_argument("-o", "--out", type=Path, default=Path("."))
     args = ap.parse_args(argv)
 
     args.out.mkdir(parents=True, exist_ok=True)
-    for name in args.names:
-        p = TagParams(name=name, font=args.font, mount=args.mount, cap_height=args.height, bold=args.bold,
-                      uppercase=args.upper, flat=args.flat, descender=args.descender,
-                      glass_thickness=args.glass, stem_diameter=args.stem, hook_length=args.hook_length,
-                      shape=args.shape, shape_height=args.shape_height,
-                      key_hole=args.key_hole, key_side=args.key_side, key_pos=args.key_pos)
-        model = build_tag(p)
-        stem = args.out / safe_filename(name)
-        write_stl(model, stem.with_suffix(".stl"))
-        write_3mf(model, stem.with_suffix(".3mf"))
+    if args.project:
+        names, base_params, _ = load_project(args.project)
+        names = args.names or names
+        make = lambda n: replace(base_params, name=n)  # noqa: E731
+    else:
+        names = args.names
+        make = lambda n: TagParams(  # noqa: E731
+            name=n, font=args.font, mount=args.mount, cap_height=args.height, bold=args.bold,
+            uppercase=args.upper, flat=args.flat, descender=args.descender,
+            glass_thickness=args.glass, stem_diameter=args.stem, hook_length=args.hook_length,
+            shape=args.shape, shape_height=args.shape_height,
+            key_hole=args.key_hole, key_side=args.key_side, key_pos=args.key_pos,
+            text_style=args.style, text_thickness=args.depth, base_thickness=args.base,
+            pattern=args.pattern, nfc=args.nfc)
+    if not names:
+        ap.error("servono dei nomi o un --project")
+
+    models = []
+    for name in names:
+        model = build_tag(make(name))
+        models.append(model)
         minx, miny, maxx, maxy = model.base2d.bounds
         print(f"{name}: {maxx - minx:.1f} x {maxy - miny:.1f} mm, ~{filament_grams(model):.1f} g PLA"
               + "".join(f"\n  ! {w}" for w in model.warnings))
+        if not args.plate:
+            stem = args.out / safe_filename(name)
+            write_stl(model, stem.with_suffix(".stl"))
+            write_3mf(model, stem.with_suffix(".3mf"))
+    if args.plate:
+        plates = arrange(models, *args.plate)
+        for i, items in enumerate(plates, 1):
+            stem = args.out / ("piatto" if len(plates) == 1 else f"piatto_{i}")
+            write_plate_3mf(items, stem.with_suffix(".3mf"))
+            write_plate_stl(items, stem.with_suffix(".stl"))
+        print(f"{len(models)} nomi su {len(plates)} piatt{'o' if len(plates) == 1 else 'i'}")
     return 0
 
 
