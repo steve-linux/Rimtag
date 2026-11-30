@@ -18,12 +18,13 @@ from PySide6.QtWidgets import (
 from . import __version__
 from .cli import safe_filename
 from .export import write_3mf, write_stl
-from .tag import DENSITY, DESCENDER_MODES, MOUNTS, SHAPES, TagParams, build_tag, filament_grams, mesh_arrays
+from .tag import DENSITY, DESCENDER_MODES, KEY_SIDES, MOUNTS, NAME_SHAPES, SHAPES, TagParams, build_tag, filament_grams, mesh_arrays
 from .text2d import FONTS
 from .viewer import MeshViewer
 
 SHAPE_LABELS = {
     "nome": "Contorno del nome",
+    "targhetta": "Targhetta rettangolare",
     "albero": "Albero di Natale",
     "bastoncino": "Bastoncino di zucchero",
 }
@@ -39,6 +40,7 @@ MOUNT_LABELS = {
     "fessura": "Fessura sul bordo del bicchiere",
     "gancio": "Gancio laterale a U",
     "anello": "Anello per lo stelo del calice",
+    "portachiavi": "Portachiavi (foro per l'anello)",
     "nessuno": "Nessun attacco",
 }
 
@@ -118,6 +120,12 @@ class MainWindow(QMainWindow):
         self.glass = _spin(d.glass_thickness, 1, 8, 0.1)
         self.slot_depth = _spin(d.slot_depth, 4, 20, 0.5)
         self.stem = _spin(d.stem_diameter, 3, 15, 0.5)
+        self.key_hole = _spin(d.key_hole, 2, 12, 0.5)
+        self.key_side = QComboBox()
+        for side in KEY_SIDES:
+            self.key_side.addItem(side.capitalize(), side)
+        self.key_pos = _spin(d.key_pos, 0, 100, 5, suffix=" %", decimals=0)
+        self.key_pos.setToolTip("Punto lungo il lato: 0 % = in basso / a sinistra, 100 % = in alto / a destra")
         self.hook_len = _spin(d.hook_length, 0, 80, 1)
         self.hook_len.setSpecialValueText("automatica")
         self.base_color = ColorButton(d.base_color)
@@ -146,6 +154,9 @@ class MainWindow(QMainWindow):
         mform.addRow("Lunghezza ritorno", self.hook_len)
         mform.addRow("Lettere sotto la riga", self.descender_box)
         mform.addRow("Diametro stelo", self.stem)
+        mform.addRow("Diametro foro", self.key_hole)
+        mform.addRow("Lato del foro", self.key_side)
+        mform.addRow("Punto sul lato", self.key_pos)
         mount_group = QGroupBox("Attacco")
         mount_group.setLayout(mform)
 
@@ -221,12 +232,14 @@ class MainWindow(QMainWindow):
         self.names.textChanged.connect(self._names_changed)
         self.name_list.currentRowChanged.connect(lambda _: self.schedule_update(reset_camera=True))
         self.upper.toggled.connect(lambda _=None: self.schedule_update())
+        self.key_side.currentIndexChanged.connect(lambda _=None: self.schedule_update())
         self.flat.toggled.connect(lambda _=None: (self._mount_changed(), self.schedule_update()))
         self.descender_box.currentIndexChanged.connect(lambda _=None: self.schedule_update())
         for w in (self.font_box, self.mount_box, self.shape_box):
             w.currentIndexChanged.connect(lambda _=None: self.schedule_update(reset_camera=True))
         self.material.currentIndexChanged.connect(lambda _=None: self.schedule_update())
-        for s in (self.cap, self.text_t, self.base_t, self.border, self.glass, self.slot_depth, self.stem, self.hook_len, self.shape_h, self.bold):
+        for s in (self.cap, self.text_t, self.base_t, self.border, self.glass, self.slot_depth, self.stem, self.hook_len, self.shape_h, self.bold,
+                  self.key_hole, self.key_pos):
             s.valueChanged.connect(lambda _=None: self.schedule_update())
         self.mount_box.currentIndexChanged.connect(self._mount_changed)
         self.shape_box.currentIndexChanged.connect(self._mount_changed)
@@ -247,7 +260,7 @@ class MainWindow(QMainWindow):
             text_thickness=self.text_t.value(),
             bold=self.bold.value(),
             uppercase=self.upper.isChecked(),
-            flat=self.flat.isChecked(),
+            flat=self.flat.isChecked() and self.shape_box.currentData() == "nome",
             descender=self.descender_box.currentData(),
             base_thickness=self.base_t.value(),
             border=self.border.value(),
@@ -257,6 +270,9 @@ class MainWindow(QMainWindow):
             glass_thickness=self.glass.value(),
             slot_depth=self.slot_depth.value(),
             stem_diameter=self.stem.value(),
+            key_hole=self.key_hole.value(),
+            key_side=self.key_side.currentData(),
+            key_pos=self.key_pos.value(),
             hook_length=self.hook_len.value(),
             base_color=self.base_color.color,
             text_color=self.text_color.color,
@@ -280,12 +296,13 @@ class MainWindow(QMainWindow):
 
     def _mount_changed(self):
         # albero e bastoncino hanno già la loro fessura e scelgono da soli
-        # la grandezza del nome
-        free = self.shape_box.currentData() == "nome"
+        # la grandezza del nome; la targhetta ha bisogno del rilievo
+        shape = self.shape_box.currentData()
+        free = shape in NAME_SHAPES
         m = self.mount_box.currentData() if free else "fessura"
         self.mount_box.setEnabled(free)
-        flat = free and self.flat.isChecked()
-        self.flat.setEnabled(free)
+        flat = shape == "nome" and self.flat.isChecked()
+        self.flat.setEnabled(shape == "nome")
         self.cap.setEnabled(free)
         self.border.setEnabled(free and not flat)
         self.text_t.setEnabled(not flat)
@@ -296,6 +313,8 @@ class MainWindow(QMainWindow):
         self.hook_len.setEnabled(m == "gancio")
         self.descender_box.setEnabled(m == "gancio")
         self.stem.setEnabled(m == "anello")
+        for w in (self.key_hole, self.key_side, self.key_pos):
+            w.setEnabled(m == "portachiavi")
 
     def _toggle_dims(self, on: bool):
         self.viewer.show_dimensions = on

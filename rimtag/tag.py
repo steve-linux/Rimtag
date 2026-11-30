@@ -29,9 +29,12 @@ from shapely.ops import nearest_points, unary_union
 
 from .text2d import FONTS, as_polygons, text_outline
 
-MOUNTS = ("fessura", "gancio", "anello", "nessuno")
+MOUNTS = ("fessura", "gancio", "anello", "portachiavi", "nessuno")
+KEY_SIDES = ("sinistra", "destra", "sopra", "sotto")
 # forma della base: il contorno del nome o una sagoma con il nome in verticale
-SHAPES = ("nome", "albero", "bastoncino")
+SHAPES = ("nome", "targhetta", "albero", "bastoncino")
+# forme in cui il nome sta in orizzontale e si può scegliere l'attacco
+NAME_SHAPES = ("nome", "targhetta")
 DESCENDER_MODES = ("auto", "accorcia", "taglia", "abbassa")
 
 
@@ -63,6 +66,11 @@ class TagParams:
     stem_diameter: float = 7.0  # mm, stelo del calice
     ring_width: float = 2.6  # mm
     ring_opening: float = 0.75  # apertura come frazione del diametro
+    # portachiavi
+    key_hole: float = 4.5  # mm, diametro del foro per l'anello
+    key_wall: float = 2.5  # mm, materiale attorno al foro
+    key_side: str = "sinistra"  # lato su cui sta il foro
+    key_pos: float = 50.0  # % lungo il lato (0 = basso/sinistra, 100 = alto/destra)
     base_color: str = "#1f2a44"
     text_color: str = "#f5f5f0"
 
@@ -73,6 +81,8 @@ class TagParams:
             raise ValueError(f"forma sconosciuta: {self.shape}")
         if self.descender not in DESCENDER_MODES:
             raise ValueError(f"modo sconosciuto per le lettere sotto la riga: {self.descender}")
+        if self.key_side not in KEY_SIDES:
+            raise ValueError(f"lato del foro sconosciuto: {self.key_side}")
         if self.mount not in MOUNTS:
             raise ValueError(f"attacco sconosciuto: {self.mount}")
 
@@ -218,6 +228,77 @@ def _side_hook(p: TagParams, text: BaseGeometry, base: BaseGeometry) -> tuple[Ba
     hook, channel = path(bar_top, length)
     shape = unary_union([base, hook]).difference(channel)
     return _connect(shape, p.bridge_width), text, warnings
+
+
+def _keyring(p: TagParams, base: BaseGeometry) -> tuple[BaseGeometry, BaseGeometry, BaseGeometry]:
+    """Orecchietta con foro per l'anello del portachiavi.
+
+    Il centro sta sul lato scelto, al punto `key_pos` % di quel lato, appena
+    fuori dal contorno della targhetta (che segue, se lì le lettere sono più
+    basse o più alte). Restituisce orecchietta, foro e collegamento alla base.
+    """
+    r_hole = p.key_hole / 2
+    r_out = r_hole + p.key_wall
+    minx, miny, maxx, maxy = base.bounds
+    t = min(max(p.key_pos, 0.0), 100.0) / 100.0
+    # il foro resta a 0,6 × parete dal bordo della targhetta: l'orecchietta
+    # entra nella base per il resto e ci resta attaccata
+    overlap = r_out - (r_hole + p.key_wall * 0.6)
+
+    if p.key_side in ("sinistra", "destra"):
+        y = miny + r_out + t * max(maxy - miny - 2 * r_out, 0)
+        hit = base.intersection(LineString([(minx - 1, y), (maxx + 1, y)]))
+        if hit.is_empty:  # in quel punto non c'è niente: usa il riquadro
+            edge = minx if p.key_side == "sinistra" else maxx
+        else:
+            edge = hit.bounds[0] if p.key_side == "sinistra" else hit.bounds[2]
+        sign = -1 if p.key_side == "sinistra" else 1
+        c = Point(edge + sign * (r_out - overlap), y)
+    else:
+        x = minx + r_out + t * max(maxx - minx - 2 * r_out, 0)
+        hit = base.intersection(LineString([(x, miny - 1), (x, maxy + 1)]))
+        if hit.is_empty:
+            edge = maxy if p.key_side == "sopra" else miny
+        else:
+            edge = hit.bounds[3] if p.key_side == "sopra" else hit.bounds[1]
+        sign = 1 if p.key_side == "sopra" else -1
+        c = Point(x, edge + sign * (r_out - overlap))
+    lug = c.buffer(r_out, quad_segs=24)
+    hole = c.buffer(r_hole, quad_segs=24)
+    return lug, hole, c
+
+
+def _plate(p: TagParams, text: BaseGeometry) -> tuple[BaseGeometry, BaseGeometry | None]:
+    """Targhetta rettangolare con angoli arrotondati attorno al nome.
+
+    Col portachiavi a sinistra o a destra la targhetta si allunga da quel lato
+    e il foro sta dentro l'estremità (come i portachiavi classici); sopra o
+    sotto si usa l'orecchietta normale. Restituisce targhetta e foro (o None).
+    """
+    margin = p.border + 1.5
+    tx0, ty0, tx1, ty1 = text.bounds
+    x0, y0, x1, y1 = tx0 - margin, ty0 - margin, tx1 + margin, ty1 + margin
+    hole = None
+    if p.mount == "portachiavi" and p.key_side in ("sinistra", "destra"):
+        r_hole = p.key_hole / 2
+        ext = p.key_hole + p.key_wall * 1.5
+        # la targhetta deve essere alta almeno quanto foro + pareti
+        need = p.key_hole + 2 * p.key_wall
+        if y1 - y0 < need:
+            grow = (need - (y1 - y0)) / 2
+            y0, y1 = y0 - grow, y1 + grow
+        if p.key_side == "sinistra":
+            x0 -= ext
+            cx = x0 + p.key_wall + r_hole
+        else:
+            x1 += ext
+            cx = x1 - p.key_wall - r_hole
+        lo, hi = y0 + p.key_wall + r_hole, y1 - p.key_wall - r_hole
+        cy = lo + min(max(p.key_pos, 0.0), 100.0) / 100.0 * max(hi - lo, 0)
+        hole = Point(cx, cy).buffer(r_hole, quad_segs=24)
+    r = min(3.0, (y1 - y0) / 3)
+    plate = box(x0, y0, x1, y1).buffer(-r, join_style="round").buffer(r, join_style="round", quad_segs=12)
+    return plate, hole
 
 
 def _ring(p: TagParams, base: BaseGeometry) -> tuple[BaseGeometry, BaseGeometry]:
@@ -375,13 +456,16 @@ def build_tag(p: TagParams) -> TagModel:
     name = p.name.strip()
     if not name:
         raise ValueError("il nome è vuoto")
-    if p.shape != "nome":
+    if p.shape not in NAME_SHAPES:
         if p.text_thickness <= 0:
             warnings_shape = ["senza rilievo il nome dentro la forma non si vede"]
             m = _build_shape(p)
             m.warnings += warnings_shape
             return m
         return _build_shape(p)
+    if p.shape == "targhetta" and (p.flat or p.text_thickness <= 0):
+        p = replace(p, flat=False)
+        warnings.append("sulla targhetta il nome si vede solo in rilievo: metti un rilievo sopra 0")
     if p.flat:
         # le lettere stesse sono il pezzo: niente contorno attorno, niente rilievo
         p = replace(p, border=0.0, text_thickness=0.0)
@@ -396,8 +480,16 @@ def build_tag(p: TagParams) -> TagModel:
     text = unary_union([g for g in as_polygons(text) if g.area > 0.05])
     warnings += _thin_warning(text)
 
-    base = text.buffer(p.border, join_style="round", quad_segs=12)
-    n_pieces = len(as_polygons(base))
+    key_done = False
+    if p.shape == "targhetta":
+        base, hole = _plate(p, text)
+        n_pieces = 1
+        if hole is not None:  # foro già dentro la targhetta
+            base = base.difference(hole)
+            key_done = True
+    else:
+        base = text.buffer(p.border, join_style="round", quad_segs=12)
+        n_pieces = len(as_polygons(base))
     # col gancio laterale le lettere le tiene insieme la barra: i ponticelli
     # servono solo dopo, se resta qualcosa di staccato (lo fa _side_hook)
     if p.mount != "gancio":
@@ -415,6 +507,18 @@ def build_tag(p: TagParams) -> TagModel:
     elif p.mount == "gancio":
         base, text, w = _side_hook(p, text, base)
         warnings += w
+    elif p.mount == "portachiavi" and not key_done:
+        lug, hole, _ = _keyring(p, base)
+        base = _connect(unary_union([base, lug]), p.key_wall * 2)
+        # raccorda solo l'attacco dell'orecchietta: arrotondare tutto il pezzo
+        # consumerebbe i tratti sottili (con le lettere piatte li spezzerebbe)
+        near = lug.buffer(p.key_wall * 1.5)
+        joint = base.buffer(0.8, join_style="round").buffer(-0.8, join_style="round").intersection(near)
+        base = unary_union([base, joint]).difference(hole)
+        if not text.difference(hole.buffer(0.4)).equals(text):
+            # il foro non deve mangiare le lettere: le scosta
+            text = text.difference(hole.buffer(0.4))
+            warnings.append("il foro tocca la scritta: spostalo o allontanalo dal nome")
     elif p.mount == "anello":
         ring, cut = _ring(p, base)
         base = unary_union([base, ring]).difference(cut)

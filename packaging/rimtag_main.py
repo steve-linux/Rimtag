@@ -18,7 +18,8 @@ def selftest(folder: str) -> int:
     out.mkdir(parents=True, exist_ok=True)
     n = 0
     for font in FONTS:
-        combos = [("nome", m, False) for m in MOUNTS] + [(s, "fessura", False) for s in SHAPES if s != "nome"]
+        combos = [(s, m, False) for s in ("nome", "targhetta") for m in MOUNTS]
+        combos += [(s, "fessura", False) for s in SHAPES if s not in ("nome", "targhetta")]
         combos.append(("nome", "gancio", True))  # lettere piatte
         for shape, mount, flat in combos:
             model = build_tag(TagParams(name="Zoë Anna", font=font, mount=mount, shape=shape, flat=flat))

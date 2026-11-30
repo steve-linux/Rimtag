@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 from .export import write_3mf, write_stl
-from .tag import DESCENDER_MODES, MOUNTS, SHAPES, TagParams, build_tag, filament_grams
+from .tag import DESCENDER_MODES, KEY_SIDES, MOUNTS, SHAPES, TagParams, build_tag, filament_grams
 from .text2d import FONTS
 
 
@@ -31,6 +31,9 @@ def main(argv=None) -> int:
                     help="lettere sotto la riga col gancio: auto, accorcia, taglia, abbassa")
     ap.add_argument("--glass", type=float, default=2.5, help="spessore del bordo del bicchiere in mm")
     ap.add_argument("--hook-length", type=float, default=0.0, help="lunghezza del ritorno del gancio (0 = automatica)")
+    ap.add_argument("--key-hole", type=float, default=4.5, help="portachiavi: diametro del foro in mm")
+    ap.add_argument("--key-side", choices=KEY_SIDES, default="sinistra", help="portachiavi: lato del foro")
+    ap.add_argument("--key-pos", type=float, default=50.0, help="portachiavi: punto sul lato in %% (0-100)")
     ap.add_argument("--stem", type=float, default=7.0, help="diametro dello stelo in mm")
     ap.add_argument("-o", "--out", type=Path, default=Path("."))
     args = ap.parse_args(argv)
@@ -40,7 +43,8 @@ def main(argv=None) -> int:
         p = TagParams(name=name, font=args.font, mount=args.mount, cap_height=args.height, bold=args.bold,
                       uppercase=args.upper, flat=args.flat, descender=args.descender,
                       glass_thickness=args.glass, stem_diameter=args.stem, hook_length=args.hook_length,
-                      shape=args.shape, shape_height=args.shape_height)
+                      shape=args.shape, shape_height=args.shape_height,
+                      key_hole=args.key_hole, key_side=args.key_side, key_pos=args.key_pos)
         model = build_tag(p)
         stem = args.out / safe_filename(name)
         write_stl(model, stem.with_suffix(".stl"))

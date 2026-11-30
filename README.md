@@ -11,9 +11,10 @@ da agganciare al bordo di bicchieri, calici e tazze.
   per i font troppo sottili da stampare
 - Gancio laterale: le lettere che scendono sotto la riga (f, g, j, p, q, y)
   vengono gestite da sole accorciando il ritorno o tagliandone la coda
-- Forme: contorno del nome, albero di Natale, bastoncino di zucchero a strisce
+- Forme: contorno del nome, targhetta rettangolare, albero di Natale, bastoncino di zucchero a strisce
   (nelle ultime due il nome è in verticale e la fessura è già nel disegno)
-- Attacchi: fessura sul bordo, gancio laterale a U, anello per lo stelo, nessuno
+- Attacchi: fessura sul bordo, gancio laterale a U, anello per lo stelo, portachiavi
+  (foro per l'anello con diametro, lato e posizione a scelta), nessuno
 - Spessore del bicchiere regolabile
 - Anteprima 3D ruotabile con le misure esterne (larghezza e altezza) in tempo reale
 - Esportazione in **STL** e **3MF** a più colori (nome e base su filamenti diversi)

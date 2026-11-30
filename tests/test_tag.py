@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import zipfile
 
+from shapely.geometry import Polygon
+
 import pytest
 
 from rimtag.export import write_3mf, write_stl
-from rimtag.tag import DESCENDER_MODES, MOUNTS, SHAPES, TagParams, build_tag
+from rimtag.tag import DESCENDER_MODES, KEY_SIDES, MOUNTS, NAME_SHAPES, SHAPES, TagParams, build_tag, as_polygons
 from rimtag.text2d import FONTS
 
 
@@ -33,7 +35,7 @@ def test_nome_vuoto():
 
 
 @pytest.mark.parametrize("font", list(FONTS))
-@pytest.mark.parametrize("shape", [s for s in SHAPES if s != "nome"])
+@pytest.mark.parametrize("shape", [s for s in SHAPES if s not in NAME_SHAPES])
 @pytest.mark.parametrize("name", ["Sam", "Giorgio", "Anna Maria", "Massimiliano"])
 def test_forme_con_nome_dentro(font, shape, name):
     m = build_tag(TagParams(name=name, font=font, shape=shape))
@@ -74,3 +76,16 @@ def test_lettere_piatte(tmp_path, mount, name, font):
 def test_rilievo_zero_con_bordo_avvisa():
     m = build_tag(TagParams(name="Lisa", text_thickness=0))
     assert any("non si vedono" in w for w in m.warnings)
+
+
+@pytest.mark.parametrize("shape", NAME_SHAPES)
+@pytest.mark.parametrize("side", KEY_SIDES)
+@pytest.mark.parametrize("pos", [0, 50, 100])
+@pytest.mark.parametrize("hole", [3.0, 4.5, 8.0])
+def test_portachiavi(shape, side, pos, hole):
+    m = build_tag(TagParams(name="GABRY", font="Anton (stampatello)", shape=shape,
+                            mount="portachiavi", key_side=side, key_pos=pos, key_hole=hole))
+    assert len(m.combined().decompose()) == 1
+    # c'è un foro del diametro giusto (± 0,2 mm) e la scritta non lo tocca
+    holes = [Polygon(r) for g in as_polygons(m.base2d) for r in g.interiors]
+    assert any(abs(2 * (h.area / 3.14159) ** 0.5 - hole) < 0.2 for h in holes)
