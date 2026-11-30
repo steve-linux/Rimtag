@@ -1,0 +1,318 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Finestra principale di RimTag."""
+
+from __future__ import annotations
+
+import sys
+import traceback
+from pathlib import Path
+
+import numpy as np
+import pyvista as pv
+from pyvistaqt import QtInteractor
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QApplication, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+    QGroupBox, QHBoxLayout, QLabel, QListWidget, QMainWindow, QMessageBox, QPlainTextEdit,
+    QPushButton, QSplitter, QVBoxLayout, QWidget,
+)
+
+from . import __version__
+from .cli import safe_filename
+from .export import write_3mf, write_stl
+from .tag import DENSITY, MOUNTS, TagParams, build_tag, filament_grams, mesh_arrays
+from .text2d import FONTS
+
+MOUNT_LABELS = {
+    "fessura": "Fessura sul bordo del bicchiere",
+    "anello": "Anello per lo stelo del calice",
+    "nessuno": "Nessun attacco",
+}
+
+
+def _spin(value, lo, hi, step=0.1, suffix=" mm", decimals=1) -> QDoubleSpinBox:
+    s = QDoubleSpinBox()
+    s.setRange(lo, hi)
+    s.setSingleStep(step)
+    s.setDecimals(decimals)
+    s.setValue(value)
+    s.setSuffix(suffix)
+    s.setKeyboardTracking(False)
+    return s
+
+
+class ColorButton(QPushButton):
+    def __init__(self, color: str):
+        super().__init__()
+        self.setFixedWidth(70)
+        self.set_color(color)
+        self.clicked.connect(self._pick)
+
+    def set_color(self, color: str):
+        self.color = color
+        self.setStyleSheet(f"background:{color}; border:1px solid #888; min-height:22px;")
+
+    def _pick(self):
+        c = QColorDialog.getColor(QColor(self.color), self, "Scegli il colore")
+        if c.isValid():
+            self.set_color(c.name())
+            self.window().schedule_update()
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle(f"RimTag {__version__}")
+        self.resize(1200, 760)
+        self.model = None
+
+        # --- colonna dei comandi ---
+        self.names = QPlainTextEdit("Stefano\nAnna Maria\nLuca")
+        self.names.setPlaceholderText("Un nome per riga")
+        self.names.setFixedHeight(110)
+        self.name_list = QListWidget()
+        self.name_list.setFixedHeight(90)
+
+        self.font_box = QComboBox()
+        self.font_box.addItems(list(FONTS))
+        self.mount_box = QComboBox()
+        for m in MOUNTS:
+            self.mount_box.addItem(MOUNT_LABELS[m], m)
+
+        d = TagParams()
+        self.cap = _spin(d.cap_height, 5, 40, 0.5)
+        self.text_t = _spin(d.text_thickness, 0.4, 5, 0.2)
+        self.base_t = _spin(d.base_thickness, 0.8, 6, 0.2)
+        self.border = _spin(d.border, 0.6, 6, 0.2)
+        self.glass = _spin(d.glass_thickness, 1, 8, 0.1)
+        self.slot_depth = _spin(d.slot_depth, 4, 20, 0.5)
+        self.stem = _spin(d.stem_diameter, 3, 15, 0.5)
+        self.base_color = ColorButton(d.base_color)
+        self.text_color = ColorButton(d.text_color)
+        self.material = QComboBox()
+        self.material.addItems(list(DENSITY))
+
+        form = QFormLayout()
+        form.addRow("Font", self.font_box)
+        form.addRow("Altezza maiuscole", self.cap)
+        form.addRow("Rilievo scritta", self.text_t)
+        form.addRow("Spessore base", self.base_t)
+        form.addRow("Bordo attorno", self.border)
+        text_group = QGroupBox("Scritta")
+        text_group.setLayout(form)
+
+        mform = QFormLayout()
+        mform.addRow("Tipo", self.mount_box)
+        mform.addRow("Spessore bicchiere", self.glass)
+        mform.addRow("Profondità fessura", self.slot_depth)
+        mform.addRow("Diametro stelo", self.stem)
+        mount_group = QGroupBox("Attacco")
+        mount_group.setLayout(mform)
+
+        cform = QFormLayout()
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Base"))
+        row.addWidget(self.base_color)
+        row.addSpacing(12)
+        row.addWidget(QLabel("Scritta"))
+        row.addWidget(self.text_color)
+        row.addStretch()
+        cform.addRow(row)
+        cform.addRow("Materiale", self.material)
+        color_group = QGroupBox("Colori e filamento")
+        color_group.setLayout(cform)
+
+        self.info = QLabel()
+        self.info.setWordWrap(True)
+        self.info.setTextFormat(Qt.RichText)
+
+        self.btn_stl = QPushButton("Esporta STL…")
+        self.btn_3mf = QPushButton("Esporta 3MF a due colori…")
+        self.btn_all = QPushButton("Esporta tutti i nomi…")
+        self.btn_stl.clicked.connect(lambda: self.export_one("stl"))
+        self.btn_3mf.clicked.connect(lambda: self.export_one("3mf"))
+        self.btn_all.clicked.connect(self.export_all)
+
+        left = QVBoxLayout()
+        left.addWidget(QLabel("<b>Nomi</b> (uno per riga)"))
+        left.addWidget(self.names)
+        left.addWidget(QLabel("Anteprima di:"))
+        left.addWidget(self.name_list)
+        left.addWidget(text_group)
+        left.addWidget(mount_group)
+        left.addWidget(color_group)
+        left.addWidget(self.info)
+        left.addStretch()
+        left.addWidget(self.btn_stl)
+        left.addWidget(self.btn_3mf)
+        left.addWidget(self.btn_all)
+        left_w = QWidget()
+        left_w.setLayout(left)
+        left_w.setMinimumWidth(320)
+        left_w.setMaximumWidth(400)
+
+        # --- anteprima 3D ---
+        self.plotter = QtInteractor(self)
+        self.plotter.set_background("#e9ecef", top="#ffffff")
+
+        split = QSplitter()
+        split.addWidget(left_w)
+        split.addWidget(self.plotter.interactor)
+        split.setStretchFactor(1, 1)
+        self.setCentralWidget(split)
+
+        # aggiornamento ritardato: non ricalcola a ogni tasto
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(250)
+        self._timer.timeout.connect(self.update_preview)
+
+        self.names.textChanged.connect(self._names_changed)
+        self.name_list.currentRowChanged.connect(lambda _: self.schedule_update(reset_camera=True))
+        for w in (self.font_box, self.mount_box):
+            w.currentIndexChanged.connect(lambda _=None: self.schedule_update(reset_camera=True))
+        self.material.currentIndexChanged.connect(lambda _=None: self.schedule_update())
+        for s in (self.cap, self.text_t, self.base_t, self.border, self.glass, self.slot_depth, self.stem):
+            s.valueChanged.connect(lambda _=None: self.schedule_update())
+        self.mount_box.currentIndexChanged.connect(self._mount_changed)
+
+        self._reset_camera = True
+        self._names_changed()
+        self._mount_changed()
+
+    # --- dati ---
+    def name_lines(self) -> list[str]:
+        return [n.strip() for n in self.names.toPlainText().splitlines() if n.strip()]
+
+    def params_for(self, name: str) -> TagParams:
+        return TagParams(
+            name=name,
+            font=self.font_box.currentText(),
+            cap_height=self.cap.value(),
+            text_thickness=self.text_t.value(),
+            base_thickness=self.base_t.value(),
+            border=self.border.value(),
+            mount=self.mount_box.currentData(),
+            glass_thickness=self.glass.value(),
+            slot_depth=self.slot_depth.value(),
+            stem_diameter=self.stem.value(),
+            base_color=self.base_color.color,
+            text_color=self.text_color.color,
+        )
+
+    def current_name(self) -> str | None:
+        item = self.name_list.currentItem()
+        return item.text() if item else None
+
+    # --- eventi ---
+    def _names_changed(self):
+        cur = self.current_name()
+        names = self.name_lines()
+        self.name_list.blockSignals(True)
+        self.name_list.clear()
+        self.name_list.addItems(names)
+        if names:
+            self.name_list.setCurrentRow(names.index(cur) if cur in names else 0)
+        self.name_list.blockSignals(False)
+        self.schedule_update(reset_camera=True)
+
+    def _mount_changed(self):
+        m = self.mount_box.currentData()
+        self.glass.setEnabled(m == "fessura")
+        self.slot_depth.setEnabled(m == "fessura")
+        self.stem.setEnabled(m == "anello")
+
+    def schedule_update(self, reset_camera: bool = False):
+        self._reset_camera = self._reset_camera or reset_camera
+        self._timer.start()
+
+    def update_preview(self):
+        name = self.current_name()
+        self.plotter.clear()
+        self.model = None
+        if not name:
+            self.info.setText("Scrivi almeno un nome.")
+            self.plotter.render()
+            return
+        try:
+            self.model = build_tag(self.params_for(name))
+        except Exception as e:  # mostra l'errore invece di chiudersi
+            self.info.setText(f"<span style='color:#b00'>Errore: {e}</span>")
+            self.plotter.render()
+            return
+
+        p = self.model.params
+        for man, color in ((self.model.base, p.base_color), (self.model.text, p.text_color)):
+            v, t = mesh_arrays(man)
+            faces = np.hstack([np.full((len(t), 1), 3), t]).ravel()
+            self.plotter.add_mesh(pv.PolyData(v, faces), color=color, specular=0.3)
+
+        minx, miny, maxx, maxy = self.model.base2d.bounds
+        h = p.base_thickness + p.text_thickness
+        g = filament_grams(self.model, self.material.currentText())
+        text = f"<b>{name}</b>: {maxx - minx:.1f} × {maxy - miny:.1f} × {h:.1f} mm<br>~{g:.1f} g di {self.material.currentText()} (pieno)"
+        for w in self.model.warnings:
+            text += f"<br><span style='color:#a60'>⚠ {w}</span>"
+        self.info.setText(text)
+
+        if self._reset_camera:
+            # vista dall'alto, un po' inclinata per vedere il rilievo
+            self.plotter.view_vector((0, -0.55, 1), viewup=(0, 1, 0))
+            self.plotter.reset_camera()
+            self._reset_camera = False
+        self.plotter.render()
+
+    # --- esportazione ---
+    def export_one(self, kind: str):
+        if self.model is None:
+            return
+        name = self.model.params.name
+        filt = "STL (*.stl)" if kind == "stl" else "3MF (*.3mf)"
+        path, _ = QFileDialog.getSaveFileName(self, "Esporta", f"{safe_filename(name)}.{kind}", filt)
+        if not path:
+            return
+        if not path.lower().endswith("." + kind):
+            path += "." + kind
+        try:
+            (write_stl if kind == "stl" else write_3mf)(self.model, path)
+        except Exception as e:
+            QMessageBox.critical(self, "Esportazione non riuscita", str(e))
+            return
+        self.statusBar().showMessage(f"Salvato {path}", 5000)
+
+    def export_all(self):
+        names = self.name_lines()
+        if not names:
+            return
+        folder = QFileDialog.getExistingDirectory(self, "Cartella dove salvare i file")
+        if not folder:
+            return
+        errors = []
+        for n in names:
+            try:
+                model = build_tag(self.params_for(n))
+                stem = Path(folder) / safe_filename(n)
+                write_stl(model, stem.with_suffix(".stl"))
+                write_3mf(model, stem.with_suffix(".3mf"))
+            except Exception as e:
+                errors.append(f"{n}: {e}")
+        if errors:
+            QMessageBox.warning(self, "Alcuni nomi non sono riusciti", "\n".join(errors))
+        self.statusBar().showMessage(f"Salvati {len(names) - len(errors)} nomi in {folder}", 6000)
+
+
+def main() -> int:
+    app = QApplication(sys.argv)
+    app.setApplicationName("RimTag")
+    try:
+        win = MainWindow()
+    except Exception:
+        traceback.print_exc()
+        return 1
+    win.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

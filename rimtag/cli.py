@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Uso da terminale: python -m rimtag.cli Nome1 Nome2 --font Pacifico -o cartella"""
+
+from __future__ import annotations
+
+import argparse
+import re
+from pathlib import Path
+
+from .export import write_3mf, write_stl
+from .tag import MOUNTS, TagParams, build_tag, filament_grams
+from .text2d import FONTS
+
+
+def safe_filename(name: str) -> str:
+    return re.sub(r"[^\w\-]+", "_", name, flags=re.UNICODE).strip("_") or "targhetta"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="rimtag", description=__doc__)
+    ap.add_argument("names", nargs="+")
+    ap.add_argument("--font", choices=list(FONTS), default="Pacifico")
+    ap.add_argument("--mount", choices=MOUNTS, default="fessura")
+    ap.add_argument("--height", type=float, default=12.0, help="altezza maiuscole in mm")
+    ap.add_argument("--glass", type=float, default=2.5, help="spessore del bordo del bicchiere in mm")
+    ap.add_argument("--stem", type=float, default=7.0, help="diametro dello stelo in mm")
+    ap.add_argument("-o", "--out", type=Path, default=Path("."))
+    args = ap.parse_args(argv)
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    for name in args.names:
+        p = TagParams(name=name, font=args.font, mount=args.mount, cap_height=args.height,
+                      glass_thickness=args.glass, stem_diameter=args.stem)
+        model = build_tag(p)
+        stem = args.out / safe_filename(name)
+        write_stl(model, stem.with_suffix(".stl"))
+        write_3mf(model, stem.with_suffix(".3mf"))
+        minx, miny, maxx, maxy = model.base2d.bounds
+        print(f"{name}: {maxx - minx:.1f} x {maxy - miny:.1f} mm, ~{filament_grams(model):.1f} g PLA"
+              + "".join(f"\n  ! {w}" for w in model.warnings))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

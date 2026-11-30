@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import zipfile
+
+import pytest
+
+from rimtag.export import write_3mf, write_stl
+from rimtag.tag import MOUNTS, TagParams, build_tag
+from rimtag.text2d import FONTS
+
+
+@pytest.mark.parametrize("font", list(FONTS))
+@pytest.mark.parametrize("mount", MOUNTS)
+@pytest.mark.parametrize("name", ["Stefano", "Anna Maria", "Luca", "Zoë"])
+def test_tag_e_un_pezzo_unico(font, mount, name):
+    m = build_tag(TagParams(name=name, font=font, mount=mount))
+    assert len(m.base.decompose()) == 1
+    assert len(m.combined().decompose()) == 1
+    assert m.volume_mm3() > 100
+
+
+def test_export(tmp_path):
+    m = build_tag(TagParams(name="Giulia"))
+    write_stl(m, tmp_path / "g.stl")
+    write_3mf(m, tmp_path / "g.3mf")
+    assert (tmp_path / "g.stl").stat().st_size > 1000
+    with zipfile.ZipFile(tmp_path / "g.3mf") as z:
+        assert "3D/3dmodel.model" in z.namelist()
+
+
+def test_nome_vuoto():
+    with pytest.raises(ValueError):
+        build_tag(TagParams(name="  "))
