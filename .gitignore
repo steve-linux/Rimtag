@@ -4,5 +4,6 @@ __pycache__/
 build/
 dist/
 *.spec
+!packaging/rimtag.spec
 *.stl
 *.3mf
