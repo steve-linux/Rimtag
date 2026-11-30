@@ -23,6 +23,8 @@ da agganciare al bordo di bicchieri, calici e tazze.
 - Spessore del bicchiere regolabile
 - Anteprima 3D ruotabile con le misure esterne in tempo reale (mm, cm o pollici)
   e viste rapide (iniziale, dall'alto, di lato)
+- Sezione verticale dinamica: un cursore taglia il pezzo per vedere l'interno
+  (per esempio la tasca NFC)
 - Progetti salvabili (.rimtag) e pulsante «Casuale» per provare stili diversi
 - «Sistema sul piatto»: tutti i nomi in un solo 3MF/STL, su uno o più piatti
 - Esportazione in **STL** e **3MF** a più colori (nome e base su filamenti diversi)

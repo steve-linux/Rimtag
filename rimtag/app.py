@@ -11,7 +11,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+    QApplication, QCheckBox, QColorDialog, QSlider, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
     QGroupBox, QHBoxLayout, QLabel, QListWidget, QMainWindow, QMessageBox, QPlainTextEdit,
     QPushButton, QScrollArea, QSplitter, QVBoxLayout, QWidget,
 )
@@ -332,6 +332,24 @@ class MainWindow(QMainWindow):
             b = QPushButton(label)
             b.clicked.connect(slot)
             bar.addWidget(b)
+        bar.addSpacing(16)
+        self.section = QCheckBox("Sezione")
+        self.section.setToolTip("Taglia il pezzo con un piano verticale per vedere l'interno (es. la tasca NFC)")
+        self.section_axis = QComboBox()
+        self.section_axis.addItem("lungo la larghezza", "x")
+        self.section_axis.addItem("lungo la profondità", "y")
+        self.section_slider = QSlider(Qt.Horizontal)
+        self.section_slider.setRange(0, 1000)
+        self.section_slider.setValue(500)
+        self.section_slider.setMinimumWidth(160)
+        for w_ in (self.section_axis, self.section_slider):
+            w_.setEnabled(False)
+        self.section.toggled.connect(lambda _=None: self._section_changed(reframe=True))
+        self.section_axis.currentIndexChanged.connect(lambda _=None: self._section_changed(reframe=True))
+        self.section_slider.valueChanged.connect(lambda _=None: self._section_changed())
+        bar.addWidget(self.section)
+        bar.addWidget(self.section_axis)
+        bar.addWidget(self.section_slider, 1)
         bar.addStretch()
         bar.addWidget(QLabel("Unità"))
         self.unit_box = QComboBox()
@@ -485,6 +503,14 @@ class MainWindow(QMainWindow):
         self.nfc_d.setEnabled(self.nfc.isChecked())
         self.nfc_t.setEnabled(self.nfc.isChecked())
         self.text_color.setEnabled(not flat and self.style_box.currentData() != "incisa")
+
+    def _section_changed(self, reframe: bool = False):
+        on = self.section.isChecked()
+        self.section_axis.setEnabled(on)
+        self.section_slider.setEnabled(on)
+        self.viewer.set_section(on, self.section_axis.currentData(), self.section_slider.value() / 1000)
+        if on and reframe:
+            self.viewer.view_section()
 
     def _unit_changed(self, unit: str):
         self.viewer.unit = (unit, UNITS[unit])

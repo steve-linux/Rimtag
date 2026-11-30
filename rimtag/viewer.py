@@ -30,8 +30,10 @@ attribute highp vec3 a_normal;
 uniform highp mat4 u_mvp;
 uniform highp mat4 u_model;
 varying highp vec3 v_normal;
+varying highp vec3 v_pos;
 void main() {
     v_normal = (u_model * vec4(a_normal, 0.0)).xyz;
+    v_pos = a_pos;
     gl_Position = u_mvp * vec4(a_pos, 1.0);
 }
 """
@@ -41,8 +43,23 @@ FRAGMENT_SHADER = """
 precision mediump float;
 #endif
 uniform vec3 u_color;
+uniform highp vec4 u_clip;   // piano di sezione: xyz = normale, w = distanza
+uniform float u_clip_on;
 varying highp vec3 v_normal;
+varying highp vec3 v_pos;
 void main() {
+    if (u_clip_on > 0.5 && dot(v_pos, u_clip.xyz) > u_clip.w) {
+        discard;  // la parte davanti al piano non si disegna
+    }
+    if (u_clip_on > 0.5 && !gl_FrontFacing) {
+        // dal taglio si vede l'interno del solido: lo si colora come una
+        // superficie piena, con un tratteggio leggero, così le cavità
+        // (la tasca NFC) restano dei vuoti ben riconoscibili
+        float stripe = step(0.5, fract((v_pos.x + v_pos.y + v_pos.z) * 0.8));
+        vec3 cut = mix(vec3(0.85, 0.25, 0.2), u_color, 0.35);
+        gl_FragColor = vec4(cut * (0.85 + 0.15 * stripe), 1.0);
+        return;
+    }
     vec3 n = normalize(v_normal);
     vec3 l1 = normalize(vec3(0.4, 0.8, 1.0));
     vec3 l2 = normalize(vec3(-0.6, -0.4, 0.5));
@@ -81,6 +98,11 @@ class MeshViewer(QOpenGLWidget):
         self._last = QPoint()
         self._bounds: tuple[np.ndarray, np.ndarray] | None = None
         self.show_dimensions = True
+        # sezione: asse ("x" = taglio lungo la larghezza, "y" = lungo la
+        # profondità) e posizione da 0 a 1 tra i bordi del pezzo
+        self.section_on = False
+        self.section_axis = "x"
+        self.section_pos = 0.5
         self.unit = ("mm", 1.0)  # nome dell'unità e mm per unità
         self.reset_view()
 
@@ -122,6 +144,21 @@ class MeshViewer(QOpenGLWidget):
     def view_side(self):
         """Di lato, per vedere spessori e rilievo."""
         self._yaw, self._pitch, self._zoom, self._pan = 0.0, -88.0, 1.0, [0.0, 0.0]
+        self.update()
+
+    def view_section(self):
+        """Inquadra la superficie del taglio, un po' dall'alto."""
+        self._yaw = -55.0 if self.section_axis == "x" else -20.0
+        self._pitch, self._zoom, self._pan = -68.0, 1.0, [0.0, 0.0]
+        self.update()
+
+    def set_section(self, on: bool, axis: str | None = None, pos: float | None = None):
+        """Attiva la sezione verticale; `pos` va da 0 a 1 lungo l'asse scelto."""
+        self.section_on = on
+        if axis is not None:
+            self.section_axis = axis
+        if pos is not None:
+            self.section_pos = min(max(pos, 0.0), 1.0)
         self.update()
 
     def format_length(self, mm: float) -> str:
@@ -193,6 +230,17 @@ class MeshViewer(QOpenGLWidget):
         prog.bind()
         prog.setUniformValue("u_mvp", mvp)
         prog.setUniformValue("u_model", model)
+        clip_on = self.section_on and self._bounds is not None
+        # glUniform* diretti: le versioni di setUniformValue con un numero
+        # finiscono sull'overload intero e lo shader le ignora
+        f.glUniform1f(prog.uniformLocation("u_clip_on"), 1.0 if clip_on else 0.0)
+        if clip_on:
+            lo, hi = self._bounds
+            i = 0 if self.section_axis == "x" else 1
+            cut = float(lo[i] + (hi[i] - lo[i]) * self.section_pos)
+            n = (1.0, 0.0, 0.0) if i == 0 else (0.0, -1.0, 0.0)
+            # per l'asse y si tiene la metà «posteriore»: si guarda dal davanti
+            f.glUniform4f(prog.uniformLocation("u_clip"), n[0], n[1], n[2], cut if i == 0 else -cut)
         prog.enableAttributeArray(0)
         prog.enableAttributeArray(1)
         for buf, count, color in self._gpu:
