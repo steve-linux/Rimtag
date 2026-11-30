@@ -154,3 +154,11 @@ def test_progetto(tmp_path):
     assert names == ["Anna", "Bea"] and extra["prezzo"] == 25
     assert (q.font, q.shape, q.pattern, q.text_style, q.key_hole, q.base_color) == \
         ("Satisfy", "cuore", "puntini", "intarsio", 5.0, "#123456")
+
+
+@pytest.mark.parametrize("shape", MEDALS + ("targhetta",))
+@pytest.mark.parametrize("mount", MOUNTS)
+@pytest.mark.parametrize("font", ["Allura", "Anton (stampatello)"])
+def test_medagliette_con_ogni_attacco(shape, mount, font):
+    m = build_tag(TagParams(name="Zoë Anna", font=font, shape=shape, mount=mount))
+    assert len(m.combined().decompose()) == 1

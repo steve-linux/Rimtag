@@ -688,6 +688,10 @@ def build_tag(p: TagParams) -> TagModel:
     if p.mount == "fessura":
         tab, slot = _slot_tab(p, text, base)
         base = unary_union([base, tab]).difference(slot)
+        # in sagome che si stringono in basso (cuore, osso…) la linguetta può
+        # restare staccata: un ponticello largo quanto lei la riattacca
+        if len(as_polygons(base)) > 1:
+            base = _connect(base, p.glass_thickness + 2 * p.slot_wall).difference(slot)
         if not text.difference(slot).equals(text):
             # la fessura non deve tagliare le lettere
             text = text.difference(slot.buffer(0.4))
