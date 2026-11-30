@@ -9,6 +9,9 @@ Attacchi disponibili:
   il basso; si infila sul bordo del bicchiere e il nome resta in piedi.
 - "anello": anello aperto a C sul lato sinistro, da agganciare allo stelo
   di un calice.
+- "gancio": barra sotto il nome che a destra torna indietro con una curva
+  a U; lo spazio tra barra e ritorno è lo spessore del bicchiere, così la
+  targhetta si aggancia di lato sul bordo.
 - "nessuno": solo la targhetta (segnaposto, calamita, ecc.).
 """
 
@@ -19,14 +22,14 @@ from dataclasses import dataclass, field
 import manifold3d as m3d
 import numpy as np
 from shapely import affinity
-from shapely.geometry import Point, Polygon, box
+from shapely.geometry import LineString, Point, box
 from shapely.geometry.base import BaseGeometry
 from shapely.geometry.polygon import orient
 from shapely.ops import nearest_points, unary_union
 
 from .text2d import FONTS, as_polygons, text_outline
 
-MOUNTS = ("fessura", "anello", "nessuno")
+MOUNTS = ("fessura", "gancio", "anello", "nessuno")
 
 
 @dataclass
@@ -44,6 +47,9 @@ class TagParams:
     slot_clearance: float = 0.3  # mm in più per farla entrare
     slot_depth: float = 9.0  # mm
     slot_wall: float = 3.0  # mm
+    # gancio laterale
+    hook_bar: float = 3.0  # mm, spessore della barra e del ritorno
+    hook_length: float = 0.0  # mm, lunghezza del ritorno (0 = automatica)
     # anello
     stem_diameter: float = 7.0  # mm, stelo del calice
     ring_width: float = 2.6  # mm
@@ -106,6 +112,40 @@ def _slot_tab(p: TagParams, text: BaseGeometry, base: BaseGeometry) -> tuple[Bas
     return tab, slot
 
 
+def _side_hook(p: TagParams, text: BaseGeometry, base: BaseGeometry) -> tuple[BaseGeometry, list[str]]:
+    """Barra sotto il nome + curva a U a destra + ritorno verso sinistra."""
+    warnings = []
+    gap = p.glass_thickness + p.slot_clearance
+    bh = p.hook_bar
+    r = gap / 2 + bh / 2  # raggio della linea mediana della curva
+    minx, _, _, _ = base.bounds
+    _, _, tmaxx, _ = text.bounds
+    x_end = tmaxx + 1.0
+    length = p.hook_length or max(12.0, 0.55 * (x_end - minx))
+    length = min(length, x_end - minx)
+
+    def path(bar_top):
+        y_bar = bar_top - bh / 2
+        y_leg = y_bar - 2 * r
+        arc = [(x_end + r * np.sin(a), y_bar - r + r * np.cos(a)) for a in np.linspace(0, np.pi, 24)]
+        line = LineString([(minx + bh / 2, y_bar), (x_end, y_bar), *arc[1:-1], (x_end, y_leg), (x_end - length, y_leg)])
+        hook = line.buffer(bh / 2, cap_style="round", join_style="round", quad_segs=12)
+        channel = box(x_end - length - bh, y_leg + bh / 2, x_end, y_bar - bh / 2)
+        return hook, channel
+
+    # la barra sta sulla linea di base; se una lettera scende (g, p, y…) sopra
+    # al ritorno, il gancio si abbassa sotto la lettera
+    bar_top = 0.6
+    hook, channel = path(bar_top)
+    below = text.intersection(box(x_end - length - bh, -1e3, x_end + 2 * r + bh, bar_top - bh))
+    if not below.is_empty:
+        bar_top = below.bounds[1] - p.border
+        hook, channel = path(bar_top)
+        warnings.append("lettere che scendono sotto la riga: gancio abbassato")
+    shape = unary_union([base, hook]).difference(channel)
+    return _connect(shape, p.bridge_width), warnings
+
+
 def _ring(p: TagParams, base: BaseGeometry) -> tuple[BaseGeometry, BaseGeometry]:
     """Anello a C a sinistra, con l'apertura verso sinistra."""
     r_in = p.stem_diameter / 2
@@ -158,6 +198,9 @@ def build_tag(p: TagParams) -> TagModel:
             # la fessura non deve tagliare le lettere
             text = text.difference(slot.buffer(0.4))
             warnings.append("la fessura tocca la scritta: aumenta l'altezza o il bordo")
+    elif p.mount == "gancio":
+        base, w = _side_hook(p, text, base)
+        warnings += w
     elif p.mount == "anello":
         ring, cut = _ring(p, base)
         base = unary_union([base, ring]).difference(cut)

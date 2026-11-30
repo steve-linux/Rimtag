@@ -7,9 +7,6 @@ import sys
 import traceback
 from pathlib import Path
 
-import numpy as np
-import pyvista as pv
-from pyvistaqt import QtInteractor
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -23,9 +20,11 @@ from .cli import safe_filename
 from .export import write_3mf, write_stl
 from .tag import DENSITY, MOUNTS, TagParams, build_tag, filament_grams, mesh_arrays
 from .text2d import FONTS
+from .viewer import MeshViewer
 
 MOUNT_LABELS = {
     "fessura": "Fessura sul bordo del bicchiere",
+    "gancio": "Gancio laterale a U",
     "anello": "Anello per lo stelo del calice",
     "nessuno": "Nessun attacco",
 }
@@ -88,6 +87,8 @@ class MainWindow(QMainWindow):
         self.glass = _spin(d.glass_thickness, 1, 8, 0.1)
         self.slot_depth = _spin(d.slot_depth, 4, 20, 0.5)
         self.stem = _spin(d.stem_diameter, 3, 15, 0.5)
+        self.hook_len = _spin(d.hook_length, 0, 80, 1)
+        self.hook_len.setSpecialValueText("automatica")
         self.base_color = ColorButton(d.base_color)
         self.text_color = ColorButton(d.text_color)
         self.material = QComboBox()
@@ -106,6 +107,7 @@ class MainWindow(QMainWindow):
         mform.addRow("Tipo", self.mount_box)
         mform.addRow("Spessore bicchiere", self.glass)
         mform.addRow("Profondità fessura", self.slot_depth)
+        mform.addRow("Lunghezza ritorno", self.hook_len)
         mform.addRow("Diametro stelo", self.stem)
         mount_group = QGroupBox("Attacco")
         mount_group.setLayout(mform)
@@ -153,12 +155,12 @@ class MainWindow(QMainWindow):
         left_w.setMaximumWidth(400)
 
         # --- anteprima 3D ---
-        self.plotter = QtInteractor(self)
-        self.plotter.set_background("#e9ecef", top="#ffffff")
+        self.viewer = MeshViewer(self)
+        self.viewer.setToolTip("Sinistro: ruota · Destro: sposta · Rotella: zoom · Doppio clic: vista iniziale")
 
         split = QSplitter()
         split.addWidget(left_w)
-        split.addWidget(self.plotter.interactor)
+        split.addWidget(self.viewer)
         split.setStretchFactor(1, 1)
         self.setCentralWidget(split)
 
@@ -173,7 +175,7 @@ class MainWindow(QMainWindow):
         for w in (self.font_box, self.mount_box):
             w.currentIndexChanged.connect(lambda _=None: self.schedule_update(reset_camera=True))
         self.material.currentIndexChanged.connect(lambda _=None: self.schedule_update())
-        for s in (self.cap, self.text_t, self.base_t, self.border, self.glass, self.slot_depth, self.stem):
+        for s in (self.cap, self.text_t, self.base_t, self.border, self.glass, self.slot_depth, self.stem, self.hook_len):
             s.valueChanged.connect(lambda _=None: self.schedule_update())
         self.mount_box.currentIndexChanged.connect(self._mount_changed)
 
@@ -197,6 +199,7 @@ class MainWindow(QMainWindow):
             glass_thickness=self.glass.value(),
             slot_depth=self.slot_depth.value(),
             stem_diameter=self.stem.value(),
+            hook_length=self.hook_len.value(),
             base_color=self.base_color.color,
             text_color=self.text_color.color,
         )
@@ -219,7 +222,8 @@ class MainWindow(QMainWindow):
 
     def _mount_changed(self):
         m = self.mount_box.currentData()
-        self.glass.setEnabled(m == "fessura")
+        self.glass.setEnabled(m in ("fessura", "gancio"))
+        self.hook_len.setEnabled(m == "gancio")
         self.slot_depth.setEnabled(m == "fessura")
         self.stem.setEnabled(m == "anello")
 
@@ -229,24 +233,23 @@ class MainWindow(QMainWindow):
 
     def update_preview(self):
         name = self.current_name()
-        self.plotter.clear()
         self.model = None
         if not name:
             self.info.setText("Scrivi almeno un nome.")
-            self.plotter.render()
+            self.viewer.clear()
             return
         try:
             self.model = build_tag(self.params_for(name))
         except Exception as e:  # mostra l'errore invece di chiudersi
             self.info.setText(f"<span style='color:#b00'>Errore: {e}</span>")
-            self.plotter.render()
+            self.viewer.clear()
             return
 
         p = self.model.params
-        for man, color in ((self.model.base, p.base_color), (self.model.text, p.text_color)):
-            v, t = mesh_arrays(man)
-            faces = np.hstack([np.full((len(t), 1), 3), t]).ravel()
-            self.plotter.add_mesh(pv.PolyData(v, faces), color=color, specular=0.3)
+        parts = [(*mesh_arrays(man), color)
+                 for man, color in ((self.model.base, p.base_color), (self.model.text, p.text_color))]
+        self.viewer.set_parts(parts, reset_camera=self._reset_camera)
+        self._reset_camera = False
 
         minx, miny, maxx, maxy = self.model.base2d.bounds
         h = p.base_thickness + p.text_thickness
@@ -256,12 +259,6 @@ class MainWindow(QMainWindow):
             text += f"<br><span style='color:#a60'>⚠ {w}</span>"
         self.info.setText(text)
 
-        if self._reset_camera:
-            # vista dall'alto, un po' inclinata per vedere il rilievo
-            self.plotter.view_vector((0, -0.55, 1), viewup=(0, 1, 0))
-            self.plotter.reset_camera()
-            self._reset_camera = False
-        self.plotter.render()
 
     # --- esportazione ---
     def export_one(self, kind: str):

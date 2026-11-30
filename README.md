@@ -6,12 +6,20 @@ da agganciare al bordo di bicchieri, calici e tazze.
 ## Cosa farà
 
 - Nome (o lista di nomi) in font corsivi a licenza libera (OFL)
-- Gancio o clip da bordo, con spessore del bicchiere regolabile
+- Attacchi: fessura sul bordo, gancio laterale a U, anello per lo stelo, nessuno
+- Spessore del bicchiere regolabile
 - Anteprima 3D ruotabile
 - Esportazione in **STL** e **3MF** a più colori (nome e base su filamenti diversi)
 - Stima del filamento usato
 
-## Come provarlo
+## Scaricare l'app
+
+Gli eseguibili per Windows e Linux si trovano nelle
+[release](https://github.com/steve-linux/rimtag/releases): si scompatta
+l'archivio e si avvia `RimTag` (Linux) o `RimTag.exe` (Windows).
+Non serve installare Python.
+
+## Provarlo dal codice
 
 Serve Python 3.10–3.13.
 
@@ -37,13 +45,26 @@ Su Windows al posto di `.venv/bin/python` si usa `.venv\Scripts\python`.
   staccati (es. «Anna Maria») vengono uniti da ponticelli.
 - L'attacco (fessura o anello) si disegna nello stesso piano: la targhetta si
   stampa piatta, senza supporti.
+- L'anteprima usa direttamente OpenGL tramite Qt (niente VTK: l'eseguibile
+  pesa circa 265 MB invece di 840).
 - manifold3d estrude base e scritta; il 3MF contiene le due parti separate col
   loro colore, da assegnare a due filamenti nello slicer.
 
 ## Stato
 
 Prototipo 0.1: font Pacifico, Dancing Script, Great Vibes, Lobster; attacchi
-fessura e anello; export STL e 3MF; mai stampato davvero.
+fessura, gancio laterale e anello; export STL e 3MF; mai stampato davvero.
+
+## Creare gli eseguibili
+
+```bash
+.venv/bin/pip install pyinstaller
+.venv/bin/pyinstaller packaging/rimtag.spec --noconfirm
+dist/RimTag/RimTag --selftest prova   # controllo senza finestra
+```
+
+Su GitHub lo fa da solo il workflow `Build` per Windows e Linux; con un tag
+`vX.Y.Z` crea anche la release con gli archivi da scaricare.
 
 ## Font
 

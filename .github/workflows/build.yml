@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Compila RimTag per Windows e Linux. A ogni push carica gli eseguibili come
+# "artifact" della build; con un tag vX.Y.Z crea anche la release su GitHub.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04   # glibc vecchia: l'eseguibile gira su più distribuzioni
+            name: linux-x86_64
+          - os: windows-latest
+            name: windows-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Dipendenze
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pytest
+
+      - name: Test
+        run: python -m pytest -q
+
+      - name: Eseguibile
+        run: pyinstaller packaging/rimtag.spec --noconfirm --log-level WARN
+
+      - name: Prova dell'eseguibile (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          dist/RimTag/RimTag --selftest selftest-out
+          test "$(ls selftest-out | wc -l)" -eq 32
+
+      - name: Prova dell'eseguibile (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist/RimTag/RimTag.exe -ArgumentList "--selftest","selftest-out" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          $n = (Get-ChildItem selftest-out).Count
+          if ($n -ne 32) { Write-Error "file creati: $n"; exit 1 }
+
+      - name: Pacchetto (Linux)
+        if: runner.os == 'Linux'
+        run: tar -C dist -czf RimTag-${{ matrix.name }}.tar.gz RimTag
+
+      - name: Pacchetto (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/RimTag -DestinationPath RimTag-${{ matrix.name }}.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RimTag-${{ matrix.name }}
+          path: RimTag-${{ matrix.name }}.*
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: pacchetti
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" pacchetti/* --repo "${{ github.repository }}" --title "RimTag ${{ github.ref_name }}" --generate-notes
