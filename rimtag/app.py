@@ -10,7 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QApplication, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+    QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
     QGroupBox, QHBoxLayout, QLabel, QListWidget, QMainWindow, QMessageBox, QPlainTextEdit,
     QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
@@ -137,6 +137,9 @@ class MainWindow(QMainWindow):
         color_group = QGroupBox("Colori e filamento")
         color_group.setLayout(cform)
 
+        self.show_dims = QCheckBox("Mostra misure")
+        self.show_dims.setChecked(True)
+        self.show_dims.toggled.connect(self._toggle_dims)
         self.info = QLabel()
         self.info.setWordWrap(True)
         self.info.setTextFormat(Qt.RichText)
@@ -157,6 +160,7 @@ class MainWindow(QMainWindow):
         left.addWidget(mount_group)
         left.addWidget(color_group)
         left.addWidget(self.info)
+        left.addWidget(self.show_dims)
         left.addStretch()
         left.addWidget(self.btn_stl)
         left.addWidget(self.btn_3mf)
@@ -248,6 +252,10 @@ class MainWindow(QMainWindow):
         self.slot_depth.setEnabled(m == "fessura")
         self.hook_len.setEnabled(m == "gancio")
         self.stem.setEnabled(m == "anello")
+
+    def _toggle_dims(self, on: bool):
+        self.viewer.show_dimensions = on
+        self.viewer.update()
 
     def schedule_update(self, reset_camera: bool = False):
         self._reset_camera = self._reset_camera or reset_camera

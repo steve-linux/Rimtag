@@ -12,8 +12,8 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor, QMatrix4x4, QVector3D
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QMatrix4x4, QPainter, QPen, QVector3D
 from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
@@ -79,6 +79,8 @@ class MeshViewer(QOpenGLWidget):
         self._center = QVector3D(0, 0, 0)
         self._radius = 30.0
         self._last = QPoint()
+        self._bounds: tuple[np.ndarray, np.ndarray] | None = None
+        self.show_dimensions = True
         self.reset_view()
 
     # --- dati ---
@@ -93,9 +95,13 @@ class MeshViewer(QOpenGLWidget):
             pending.append((_interleaved(verts, tris), (c.redF(), c.greenF(), c.blueF())))
             allv.append(verts)
         self._pending = pending
-        if allv and reset_camera:
+        if allv:
             v = np.vstack(allv)
-            lo, hi = v.min(axis=0), v.max(axis=0)
+            self._bounds = (v.min(axis=0), v.max(axis=0))
+        else:
+            self._bounds = None
+        if allv and reset_camera:
+            lo, hi = self._bounds
             c = (lo + hi) / 2
             self._center = QVector3D(float(c[0]), float(c[1]), float(c[2]))
             self._radius = max(float(np.linalg.norm(hi - lo)) / 2, 1.0)
@@ -104,6 +110,7 @@ class MeshViewer(QOpenGLWidget):
 
     def clear(self):
         self._pending = []
+        self._bounds = None
         self.update()
 
     def reset_view(self):
@@ -181,6 +188,59 @@ class MeshViewer(QOpenGLWidget):
         prog.disableAttributeArray(0)
         prog.disableAttributeArray(1)
         prog.release()
+
+        if self.show_dimensions and self._bounds is not None:
+            f.glDisable(GL_DEPTH_TEST)
+            self._draw_dimensions(mvp, w, h)
+
+    # --- quote ---
+    def _project(self, mvp: QMatrix4x4, x: float, y: float, z: float, w: int, h: int) -> QPointF:
+        v = mvp.map(QVector3D(x, y, z))
+        return QPointF((v.x() + 1) / 2 * w, (1 - v.y()) / 2 * h)
+
+    def _draw_dimensions(self, mvp: QMatrix4x4, w: int, h: int):
+        """Quote della larghezza (sotto) e dell'altezza (a destra), in mm."""
+        lo, hi = self._bounds
+        x0, y0, z0 = (float(c) for c in lo)
+        x1, y1, _ = (float(c) for c in hi)
+        off = max(self._radius * 0.12, 3.0)  # distanza delle quote dal pezzo
+        ext = off * 0.35  # quanto le linee di richiamo superano la quota
+
+        def P(x, y):
+            return self._project(mvp, x, y, z0, w, h)
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        line = QPen(QColor(90, 90, 95), 1.2)
+        painter.setPen(line)
+        # larghezza: richiami verticali sotto il pezzo + quota orizzontale
+        yq = y0 - off
+        painter.drawLine(P(x0, y0), P(x0, yq - ext))
+        painter.drawLine(P(x1, y0), P(x1, yq - ext))
+        painter.drawLine(P(x0, yq), P(x1, yq))
+        # altezza: richiami orizzontali a destra + quota verticale
+        xq = x1 + off
+        painter.drawLine(P(x1, y0), P(xq + ext, y0))
+        painter.drawLine(P(x1, y1), P(xq + ext, y1))
+        painter.drawLine(P(xq, y0), P(xq, y1))
+
+        self._label(painter, P((x0 + x1) / 2, yq), f"{x1 - x0:.1f} mm")
+        self._label(painter, P(xq, (y0 + y1) / 2), f"{y1 - y0:.1f} mm")
+        painter.end()
+
+    def _label(self, painter: QPainter, at: QPointF, text: str):
+        font = QFont(self.font())
+        font.setPointSizeF(max(font.pointSizeF(), 9.0))
+        painter.setFont(font)
+        fm = painter.fontMetrics()
+        tw = fm.horizontalAdvance(text) + 12
+        th = fm.height() + 4
+        rect = QRectF(at.x() - tw / 2, at.y() - th / 2, tw, th)
+        painter.setPen(QPen(QColor(120, 120, 125), 1))
+        painter.setBrush(QColor(255, 255, 255, 235))
+        painter.drawRoundedRect(rect, 4, 4)
+        painter.setPen(QColor(40, 40, 45))
+        painter.drawText(rect, Qt.AlignCenter, text)
 
     # --- mouse ---
     def mousePressEvent(self, e):

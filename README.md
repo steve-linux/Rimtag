@@ -10,7 +10,7 @@ da agganciare al bordo di bicchieri, calici e tazze.
   (nelle ultime due il nome è in verticale e la fessura è già nel disegno)
 - Attacchi: fessura sul bordo, gancio laterale a U, anello per lo stelo, nessuno
 - Spessore del bicchiere regolabile
-- Anteprima 3D ruotabile
+- Anteprima 3D ruotabile con le misure esterne (larghezza e altezza) in tempo reale
 - Esportazione in **STL** e **3MF** a più colori (nome e base su filamenti diversi)
 - Stima del filamento usato
 
