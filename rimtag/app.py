@@ -734,16 +734,68 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Salvati {len(names) - len(errors)} nomi in {folder}", 6000)
 
 
+def _setup_crash_log(app: QApplication) -> tuple[Path, str | None]:
+    """Registro dei crash.
+
+    - errori Python non gestiti: scritti nel registro e mostrati in un
+      messaggio, il programma resta aperto;
+    - crash nativi (Qt, OpenGL, geometria): faulthandler li scrive nel
+      registro prima che il processo muoia; al riavvio si avvisa l'utente.
+    Restituisce il percorso del registro e, se c'era, il crash precedente.
+    """
+    import faulthandler
+
+    from PySide6.QtCore import QStandardPaths
+
+    folder = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation) or Path.home() / ".rimtag")
+    folder.mkdir(parents=True, exist_ok=True)
+    log = folder / "crash.log"
+    previous = None
+    if log.exists() and log.stat().st_size > 0:
+        old = folder / "crash-precedente.log"
+        log.replace(old)
+        previous = str(old)
+    fh = open(log, "w", encoding="utf-8")
+    faulthandler.enable(fh, all_threads=True)
+    app._crash_fh = fh  # resta aperto per tutta la vita del programma
+
+    def hook(exc_type, exc, tb):
+        text = "".join(traceback.format_exception(exc_type, exc, tb))
+        fh.write(text + "\n")
+        fh.flush()
+        sys.__stderr__ and sys.__stderr__.write(text)
+        QMessageBox.critical(None, "RimTag: errore",
+                             f"Si è verificato un errore, ma RimTag resta aperto.\n\n{exc}\n\n"
+                             f"Dettagli nel registro:\n{log}")
+
+    sys.excepthook = hook
+    return log, previous
+
+
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("RimTag")
+    log, previous = _setup_crash_log(app)
     try:
         win = MainWindow()
     except Exception:
         traceback.print_exc()
         return 1
     win.show()
-    return app.exec()
+    if previous:
+        # avviso dopo l'apertura della finestra, senza bloccare l'avvio
+        box = QMessageBox(QMessageBox.Information, "RimTag si era chiuso",
+                          "L'ultima volta RimTag si è chiuso per un errore.\n"
+                          f"I dettagli sono in:\n{previous}\n\n"
+                          "Se succede ancora, manda questo file a chi sviluppa RimTag.",
+                          QMessageBox.Ok, win)
+        QTimer.singleShot(300, box.open)
+    code = app.exec()
+    # chiusura normale: il registro vuoto non serve
+    app._crash_fh.close()
+    if log.exists() and log.stat().st_size == 0:
+        log.unlink()
+    return code
 
 
 if __name__ == "__main__":
