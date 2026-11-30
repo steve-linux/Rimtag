@@ -4,7 +4,7 @@ import zipfile
 import pytest
 
 from rimtag.export import write_3mf, write_stl
-from rimtag.tag import MOUNTS, SHAPES, TagParams, build_tag
+from rimtag.tag import DESCENDER_MODES, MOUNTS, SHAPES, TagParams, build_tag
 from rimtag.text2d import FONTS
 
 
@@ -40,3 +40,18 @@ def test_forme_con_nome_dentro(font, shape, name):
     assert len(m.combined().decompose()) == 1
     # il nome sta tutto sopra la base
     assert m.base2d.buffer(0.01).contains(m.text2d)
+
+
+@pytest.mark.parametrize("mode", DESCENDER_MODES)
+@pytest.mark.parametrize("name", ["Stefano", "Giorgio", "Filippo", "Lisa", "Pippo"])
+def test_gancio_con_lettere_sotto_la_riga(mode, name):
+    m = build_tag(TagParams(name=name, font="Yellowtail", mount="gancio", descender=mode))
+    assert len(m.combined().decompose()) == 1
+    # niente scritta nello spazio per il vetro: sotto la barra solo base
+    assert m.base2d.buffer(0.01).contains(m.text2d)
+
+
+def test_maiuscolo():
+    a = build_tag(TagParams(name="carla", uppercase=True))
+    b = build_tag(TagParams(name="CARLA"))
+    assert abs(a.volume_mm3() - b.volume_mm3()) < 1e-6

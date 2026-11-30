@@ -26,6 +26,8 @@ FONT_DIR = Path(__file__).parent / "fonts"
 FONTS: dict[str, tuple[str, dict[str, float]]] = {
     "Pacifico": ("Pacifico-Regular.ttf", {}),
     "Allura": ("Allura-Regular.ttf", {}),
+    "Anton (stampatello)": ("Anton-Regular.ttf", {}),
+    "Bebas Neue (stampatello)": ("BebasNeue-Regular.ttf", {}),
     "Cookie": ("Cookie-Regular.ttf", {}),
     "Damion": ("Damion-Regular.ttf", {}),
     "Dancing Script": ("DancingScript.ttf", {"wght": 700}),

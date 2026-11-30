@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 from . import __version__
 from .cli import safe_filename
 from .export import write_3mf, write_stl
-from .tag import DENSITY, MOUNTS, SHAPES, TagParams, build_tag, filament_grams, mesh_arrays
+from .tag import DENSITY, DESCENDER_MODES, MOUNTS, SHAPES, TagParams, build_tag, filament_grams, mesh_arrays
 from .text2d import FONTS
 from .viewer import MeshViewer
 
@@ -26,6 +26,13 @@ SHAPE_LABELS = {
     "nome": "Contorno del nome",
     "albero": "Albero di Natale",
     "bastoncino": "Bastoncino di zucchero",
+}
+
+DESCENDER_LABELS = {
+    "auto": "Automatico",
+    "accorcia": "Accorcia il ritorno",
+    "taglia": "Taglia la coda",
+    "abbassa": "Abbassa il gancio",
 }
 
 MOUNT_LABELS = {
@@ -93,6 +100,14 @@ class MainWindow(QMainWindow):
         d = TagParams()
         self.cap = _spin(d.cap_height, 5, 40, 0.5)
         self.shape_h = _spin(d.shape_height, 40, 150, 1)
+        self.upper = QCheckBox("Tutto maiuscolo")
+        self.upper.setToolTip("Le maiuscole non scendono sotto la riga: il gancio resta attaccato al nome")
+        self.descender_box = QComboBox()
+        for m in DESCENDER_MODES:
+            self.descender_box.addItem(DESCENDER_LABELS[m], m)
+        self.descender_box.setToolTip(
+            "Cosa fare con f, g, j, p, q, y che scendono sopra il ritorno del gancio.\n"
+            "Automatico: accorcia il ritorno se resta lungo almeno 12 mm, altrimenti taglia la coda.")
         self.bold = _spin(d.bold, 0, 1.5, 0.1)
         self.bold.setToolTip("Ingrossa i tratti: utile coi font sottili come Great Vibes, Allura, Parisienne")
         self.text_t = _spin(d.text_thickness, 0.4, 5, 0.2)
@@ -113,6 +128,7 @@ class MainWindow(QMainWindow):
         form.addRow("Altezza forma", self.shape_h)
         form.addRow("Font", self.font_box)
         form.addRow("Altezza maiuscole", self.cap)
+        form.addRow("", self.upper)
         form.addRow("Ingrossa lettere", self.bold)
         form.addRow("Rilievo scritta", self.text_t)
         form.addRow("Spessore base", self.base_t)
@@ -125,6 +141,7 @@ class MainWindow(QMainWindow):
         mform.addRow("Spessore bicchiere", self.glass)
         mform.addRow("Profondità fessura", self.slot_depth)
         mform.addRow("Lunghezza ritorno", self.hook_len)
+        mform.addRow("Lettere sotto la riga", self.descender_box)
         mform.addRow("Diametro stelo", self.stem)
         mount_group = QGroupBox("Attacco")
         mount_group.setLayout(mform)
@@ -200,6 +217,8 @@ class MainWindow(QMainWindow):
 
         self.names.textChanged.connect(self._names_changed)
         self.name_list.currentRowChanged.connect(lambda _: self.schedule_update(reset_camera=True))
+        self.upper.toggled.connect(lambda _=None: self.schedule_update())
+        self.descender_box.currentIndexChanged.connect(lambda _=None: self.schedule_update())
         for w in (self.font_box, self.mount_box, self.shape_box):
             w.currentIndexChanged.connect(lambda _=None: self.schedule_update(reset_camera=True))
         self.material.currentIndexChanged.connect(lambda _=None: self.schedule_update())
@@ -223,6 +242,8 @@ class MainWindow(QMainWindow):
             cap_height=self.cap.value(),
             text_thickness=self.text_t.value(),
             bold=self.bold.value(),
+            uppercase=self.upper.isChecked(),
+            descender=self.descender_box.currentData(),
             base_thickness=self.base_t.value(),
             border=self.border.value(),
             mount=self.mount_box.currentData(),
@@ -264,6 +285,7 @@ class MainWindow(QMainWindow):
         self.glass.setEnabled(m in ("fessura", "gancio"))
         self.slot_depth.setEnabled(m == "fessura")
         self.hook_len.setEnabled(m == "gancio")
+        self.descender_box.setEnabled(m == "gancio")
         self.stem.setEnabled(m == "anello")
 
     def _toggle_dims(self, on: bool):

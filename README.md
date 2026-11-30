@@ -5,8 +5,11 @@ da agganciare al bordo di bicchieri, calici e tazze.
 
 ## Cosa farà
 
-- Nome (o lista di nomi) in 14 font corsivi a licenza libera, con l'opzione
-  «Ingrossa lettere» e un avviso per i font troppo sottili da stampare
+- Nome (o lista di nomi) in 14 font corsivi e 2 in stampatello (Anton, Bebas Neue)
+  a licenza libera, opzione «Tutto maiuscolo», opzione «Ingrossa lettere» e avviso
+  per i font troppo sottili da stampare
+- Gancio laterale: le lettere che scendono sotto la riga (f, g, j, p, q, y)
+  vengono gestite da sole accorciando il ritorno o tagliandone la coda
 - Forme: contorno del nome, albero di Natale, bastoncino di zucchero a strisce
   (nelle ultime due il nome è in verticale e la fessura è già nel disegno)
 - Attacchi: fessura sul bordo, gancio laterale a U, anello per lo stelo, nessuno
@@ -73,8 +76,9 @@ Su GitHub lo fa da solo il workflow `Build` per Windows e Linux; con un tag
 
 ![I 14 font](docs/font.png)
 
-Pacifico, Allura, Cookie, Damion, Dancing Script, Grand Hotel, Great Vibes,
+Corsivi: Pacifico, Allura, Cookie, Damion, Dancing Script, Grand Hotel, Great Vibes,
 Leckerli One, Lobster, Mr Dafoe, Norican, Parisienne, Satisfy, Yellowtail.
+Stampatello: Anton e Bebas Neue, senza lettere che scendono sotto la riga.
 Quelli segnati «sottile» hanno tratti sotto 0,8 mm a 12 mm di altezza: conviene
 ingrossarli di 0,5–0,6 mm o fare le lettere più grandi.
 

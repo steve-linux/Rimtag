@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 from .export import write_3mf, write_stl
-from .tag import MOUNTS, SHAPES, TagParams, build_tag, filament_grams
+from .tag import DESCENDER_MODES, MOUNTS, SHAPES, TagParams, build_tag, filament_grams
 from .text2d import FONTS
 
 
@@ -25,6 +25,9 @@ def main(argv=None) -> int:
     ap.add_argument("--mount", choices=MOUNTS, default="fessura")
     ap.add_argument("--height", type=float, default=12.0, help="altezza maiuscole in mm")
     ap.add_argument("--bold", type=float, default=0.0, help="mm aggiunti ai tratti (font sottili)")
+    ap.add_argument("--upper", action="store_true", help="nome tutto in maiuscolo")
+    ap.add_argument("--descender", choices=DESCENDER_MODES, default="auto",
+                    help="lettere sotto la riga col gancio: auto, accorcia, taglia, abbassa")
     ap.add_argument("--glass", type=float, default=2.5, help="spessore del bordo del bicchiere in mm")
     ap.add_argument("--hook-length", type=float, default=0.0, help="lunghezza del ritorno del gancio (0 = automatica)")
     ap.add_argument("--stem", type=float, default=7.0, help="diametro dello stelo in mm")
@@ -34,6 +37,7 @@ def main(argv=None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     for name in args.names:
         p = TagParams(name=name, font=args.font, mount=args.mount, cap_height=args.height, bold=args.bold,
+                      uppercase=args.upper, descender=args.descender,
                       glass_thickness=args.glass, stem_diameter=args.stem, hook_length=args.hook_length,
                       shape=args.shape, shape_height=args.shape_height)
         model = build_tag(p)

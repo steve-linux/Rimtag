@@ -32,6 +32,7 @@ from .text2d import FONTS, as_polygons, text_outline
 MOUNTS = ("fessura", "gancio", "anello", "nessuno")
 # forma della base: il contorno del nome o una sagoma con il nome in verticale
 SHAPES = ("nome", "albero", "bastoncino")
+DESCENDER_MODES = ("auto", "accorcia", "taglia", "abbassa")
 
 
 @dataclass
@@ -41,6 +42,7 @@ class TagParams:
     cap_height: float = 12.0  # mm, altezza delle maiuscole
     text_thickness: float = 1.0  # mm, rilievo della scritta sopra la base
     base_thickness: float = 2.0  # mm
+    uppercase: bool = False  # scrive il nome tutto in maiuscolo
     bold: float = 0.0  # mm aggiunti allo spessore dei tratti (font sottili)
     border: float = 1.6  # mm, quanto la base sporge attorno alle lettere
     bridge_width: float = 2.0  # mm, ponticelli tra pezzi staccati
@@ -55,6 +57,7 @@ class TagParams:
     # gancio laterale
     hook_bar: float = 3.0  # mm, spessore della barra e del ritorno
     hook_length: float = 0.0  # mm, lunghezza del ritorno (0 = automatica)
+    descender: str = "auto"  # lettere sotto la riga: auto, accorcia, taglia, abbassa
     # anello
     stem_diameter: float = 7.0  # mm, stelo del calice
     ring_width: float = 2.6  # mm
@@ -67,6 +70,8 @@ class TagParams:
             raise ValueError(f"font sconosciuto: {self.font}")
         if self.shape not in SHAPES:
             raise ValueError(f"forma sconosciuta: {self.shape}")
+        if self.descender not in DESCENDER_MODES:
+            raise ValueError(f"modo sconosciuto per le lettere sotto la riga: {self.descender}")
         if self.mount not in MOUNTS:
             raise ValueError(f"attacco sconosciuto: {self.mount}")
 
@@ -92,7 +97,10 @@ THIN_STROKE = 0.8  # mm: tratti più sottili si stampano male
 
 def _name_outline(p: TagParams, cap_height: float) -> BaseGeometry:
     """Contorno del nome, con i tratti ingrossati se richiesto."""
-    t = text_outline(p.name.strip(), p.font, cap_height)
+    name = p.name.strip()
+    if p.uppercase:
+        name = name.upper()
+    t = text_outline(name, p.font, cap_height)
     if p.bold > 0:
         t = t.buffer(p.bold / 2, join_style="round", quad_segs=8)
     return t
@@ -142,8 +150,19 @@ def _slot_tab(p: TagParams, text: BaseGeometry, base: BaseGeometry) -> tuple[Bas
     return tab, slot
 
 
-def _side_hook(p: TagParams, text: BaseGeometry, base: BaseGeometry) -> tuple[BaseGeometry, list[str]]:
-    """Barra sotto il nome + curva a U a destra + ritorno verso sinistra."""
+MIN_HOOK_LEG = 12.0  # mm: un ritorno più corto non tiene sul bicchiere
+
+
+def _side_hook(p: TagParams, text: BaseGeometry, base: BaseGeometry) -> tuple[BaseGeometry, BaseGeometry, list[str]]:
+    """Barra sotto il nome + curva a U a destra + ritorno verso sinistra.
+
+    Le lettere che scendono sotto la riga (f, g, j, p, q, y…) finirebbero
+    nello spazio per il vetro. `p.descender` sceglie cosa fare:
+    - "accorcia": il ritorno si ferma prima dell'ultima lettera che scende;
+    - "taglia": la coda delle lettere si ferma sul bordo inferiore della barra;
+    - "abbassa": tutto il gancio scende sotto le lettere;
+    - "auto": accorcia se il ritorno resta lungo almeno MIN_HOOK_LEG, se no taglia.
+    """
     warnings = []
     gap = p.glass_thickness + p.slot_clearance
     bh = p.hook_bar
@@ -151,10 +170,10 @@ def _side_hook(p: TagParams, text: BaseGeometry, base: BaseGeometry) -> tuple[Ba
     minx, _, _, _ = base.bounds
     _, _, tmaxx, _ = text.bounds
     x_end = tmaxx + 1.0
-    length = p.hook_length or max(12.0, 0.55 * (x_end - minx))
+    length = p.hook_length or max(MIN_HOOK_LEG, 0.55 * (x_end - minx))
     length = min(length, x_end - minx)
 
-    def path(bar_top):
+    def path(bar_top, length):
         y_bar = bar_top - bh / 2
         y_leg = y_bar - 2 * r
         arc = [(x_end + r * np.sin(a), y_bar - r + r * np.cos(a)) for a in np.linspace(0, np.pi, 24)]
@@ -163,17 +182,41 @@ def _side_hook(p: TagParams, text: BaseGeometry, base: BaseGeometry) -> tuple[Ba
         channel = box(x_end - length - bh, y_leg + bh / 2, x_end, y_bar - bh / 2)
         return hook, channel
 
-    # la barra sta sulla linea di base; se una lettera scende (g, p, y…) sopra
-    # al ritorno, il gancio si abbassa sotto la lettera
-    bar_top = 0.6
-    hook, channel = path(bar_top)
-    below = text.intersection(box(x_end - length - bh, -1e3, x_end + 2 * r + bh, bar_top - bh))
-    if not below.is_empty:
-        bar_top = below.bounds[1] - p.border
-        hook, channel = path(bar_top)
-        warnings.append("lettere che scendono sotto la riga: gancio abbassato")
+    bar_top = 0.6  # la barra sta sulla linea di base, un po' sotto le lettere
+    bar_bottom = bar_top - bh
+    # parti di lettere sotto la barra
+    deep = text.intersection(box(minx - 10, -1e3, x_end + 2 * r + bh, bar_bottom))
+
+    def over_leg(length):
+        zone = box(x_end - length - bh / 2 - 0.8, -1e3, x_end + 2 * r + bh, bar_bottom)
+        return not deep.buffer(p.border).intersection(zone).is_empty
+
+    mode = p.descender
+    if not deep.is_empty and over_leg(length):
+        # lunghezza massima del ritorno che passa a destra delle lettere che scendono
+        right = max(g.buffer(p.border).bounds[2] for g in as_polygons(deep))
+        short = x_end - right - bh / 2 - 0.8
+        if mode == "auto":
+            mode = "accorcia" if short >= MIN_HOOK_LEG else "taglia"
+        if mode == "accorcia":
+            if short < 4:
+                mode = "taglia"
+                warnings.append("la lettera che scende è in fondo al nome: coda tagliata")
+            else:
+                length = short
+                warnings.append(f"ritorno accorciato a {short:.0f} mm per le lettere sotto la riga"
+                                + (" (corto: potrebbe non tenere)" if short < MIN_HOOK_LEG else ""))
+        if mode == "taglia":
+            cut = box(x_end - length - bh / 2 - 1.0, -1e3, x_end + 2 * r + bh, bar_bottom)
+            text = text.difference(cut)
+            base = base.difference(cut)
+            warnings.append("code delle lettere tagliate sulla barra")
+        elif mode == "abbassa":
+            bar_top = deep.bounds[1] - p.border
+            warnings.append("lettere che scendono sotto la riga: gancio abbassato")
+    hook, channel = path(bar_top, length)
     shape = unary_union([base, hook]).difference(channel)
-    return _connect(shape, p.bridge_width), warnings
+    return _connect(shape, p.bridge_width), text, warnings
 
 
 def _ring(p: TagParams, base: BaseGeometry) -> tuple[BaseGeometry, BaseGeometry]:
@@ -351,7 +394,7 @@ def build_tag(p: TagParams) -> TagModel:
             text = text.difference(slot.buffer(0.4))
             warnings.append("la fessura tocca la scritta: aumenta l'altezza o il bordo")
     elif p.mount == "gancio":
-        base, w = _side_hook(p, text, base)
+        base, text, w = _side_hook(p, text, base)
         warnings += w
     elif p.mount == "anello":
         ring, cut = _ring(p, base)
