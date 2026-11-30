@@ -28,6 +28,7 @@ FONTS: dict[str, tuple[str, dict[str, float]]] = {
     "Allura": ("Allura-Regular.ttf", {}),
     "Anton (stampatello)": ("Anton-Regular.ttf", {}),
     "Bebas Neue (stampatello)": ("BebasNeue-Regular.ttf", {}),
+    "Chewy": ("Chewy-Regular.ttf", {}),
     "Cookie": ("Cookie-Regular.ttf", {}),
     "Damion": ("Damion-Regular.ttf", {}),
     "Dancing Script": ("DancingScript.ttf", {"wght": 700}),
@@ -39,8 +40,37 @@ FONTS: dict[str, tuple[str, dict[str, float]]] = {
     "Norican": ("Norican-Regular.ttf", {}),
     "Parisienne": ("Parisienne-Regular.ttf", {}),
     "Satisfy": ("Satisfy-Regular.ttf", {}),
+    "Varela Round (tipo Arial Rounded)": ("VarelaRound-Regular.ttf", {}),
     "Yellowtail": ("Yellowtail-Regular.ttf", {}),
 }
+
+
+CUSTOM_SUFFIX = " (dal computer)"
+
+
+def register_font(path: str | Path) -> str:
+    """Aggiunge un font TTF/OTF preso dal computer e ne restituisce il nome.
+
+    Il font non viene copiato in RimTag: si usa il file dov'è (così si possono
+    usare font con licenza personale, es. Arial Rounded su Windows).
+    """
+    path = Path(path).resolve()
+    if not path.is_file():
+        raise ValueError(f"font non trovato: {path}")
+    try:
+        tt = TTFont(path, fontNumber=0, lazy=True)
+        family = tt["name"].getBestFullName() or path.stem
+    except Exception as e:  # file non valido
+        raise ValueError(f"non è un font leggibile: {path.name}") from e
+    name = f"{family}{CUSTOM_SUFFIX}"
+    FONTS[name] = (str(path), {})  # FONT_DIR / percorso assoluto = percorso assoluto
+    _load.cache_clear()
+    return name
+
+
+def custom_fonts() -> dict[str, str]:
+    """Font aggiunti dal computer: nome -> percorso del file."""
+    return {k: v[0] for k, v in FONTS.items() if k.endswith(CUSTOM_SUFFIX)}
 
 
 class _FlattenPen(BasePen):

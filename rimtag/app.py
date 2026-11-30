@@ -24,7 +24,7 @@ from .tag import (
     DENSITY, DESCENDER_MODES, KEY_SIDES, MEDALS, MOUNTS, NAME_SHAPES, PATTERNS, SHAPES, TEXT_STYLES,
     TagParams, build_tag, filament_cost, filament_grams, mesh_arrays,
 )
-from .text2d import FONTS
+from .text2d import FONTS, register_font
 from .logo import LOGO_FORMATS
 from .viewer import MeshViewer
 
@@ -126,6 +126,10 @@ class MainWindow(QMainWindow):
 
         self.font_box = QComboBox()
         self.font_box.addItems(list(FONTS))
+        self.font_file_btn = QPushButton("Font dal computer…")
+        self.font_file_btn.setToolTip("Usa un font TTF/OTF installato sul PC (es. Arial Rounded su Windows).\n"
+                                      "Il font non viene copiato: il progetto ricorda dov'è il file.")
+        self.font_file_btn.clicked.connect(self.pick_font)
         self.shape_box = QComboBox()
         for s in SHAPES:
             self.shape_box.addItem(SHAPE_LABELS[s], s)
@@ -198,6 +202,7 @@ class MainWindow(QMainWindow):
         form.addRow("Forma", self.shape_box)
         form.addRow("Altezza forma", self.shape_h)
         form.addRow("Font", self.font_box)
+        form.addRow("", self.font_file_btn)
         form.addRow("Altezza maiuscole", self.cap)
         form.addRow("", self.flat)
         form.addRow("", self.upper)
@@ -450,6 +455,19 @@ class MainWindow(QMainWindow):
             return "logo"
         return None
 
+    def pick_font(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Scegli un font", "", "Font (*.ttf *.otf *.ttc)")
+        if not path:
+            return
+        try:
+            name = register_font(path)
+        except ValueError as e:
+            QMessageBox.warning(self, "Font non usabile", str(e))
+            return
+        if self.font_box.findText(name) < 0:
+            self.font_box.addItem(name)
+        self.font_box.setCurrentText(name)
+
     def pick_logo(self):
         path, _ = QFileDialog.getOpenFileName(self, "Scegli il logo", "", LOGO_FORMATS)
         if path:
@@ -548,6 +566,8 @@ class MainWindow(QMainWindow):
         self.apply_params(p)
         if names:
             self.names.setPlainText("\n".join(names))
+        if extra.get("avviso"):
+            QMessageBox.information(self, "Progetto aperto", extra["avviso"])
         if extra.get("materiale") in DENSITY:
             self.material.setCurrentText(extra["materiale"])
         if "prezzo" in extra:
@@ -565,6 +585,8 @@ class MainWindow(QMainWindow):
             i = box.findData(value)
             if i >= 0:
                 box.setCurrentIndex(i)
+        if self.font_box.findText(p.font) < 0:  # font dal computer appena registrato
+            self.font_box.addItem(p.font)
         self.font_box.setCurrentText(p.font)
         combo(self.shape_box, p.shape)
         combo(self.mount_box, p.mount)

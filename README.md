@@ -91,12 +91,16 @@ Su GitHub lo fa da solo il workflow `Build` per Windows e Linux; con un tag
 Corsivi: Pacifico, Allura, Cookie, Damion, Dancing Script, Grand Hotel, Great Vibes,
 Leckerli One, Lobster, Mr Dafoe, Norican, Parisienne, Satisfy, Yellowtail.
 Stampatello: Anton e Bebas Neue, senza lettere che scendono sotto la riga.
+Arrotondati: Chewy e Varela Round (simile ad Arial Rounded, che è un font
+commerciale e non si può includere). Con «Font dal computer…» si può usare
+qualsiasi font TTF/OTF installato, Arial Rounded compreso: il file non viene
+copiato e il progetto ricorda dov'è.
 Quelli segnati «sottile» hanno tratti sotto 0,8 mm a 12 mm di altezza: conviene
 ingrossarli di 0,5–0,6 mm o fare le lettere più grandi.
 
 I font in `rimtag/fonts` vengono da Google Fonts: quasi tutti sotto SIL Open
 Font License (testi `OFL-*.txt`), Satisfy e Yellowtail sotto Apache 2.0
-(testi `APACHE-*.txt`).
+(testi `APACHE-*.txt`), come Chewy.
 
 ## Licenza
 

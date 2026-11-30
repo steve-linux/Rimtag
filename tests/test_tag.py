@@ -208,3 +208,26 @@ def test_logo_png(tmp_path, bg, fg, invert):
 def test_logo_mancante():
     with pytest.raises(ValueError):
         build_tag(TagParams(name="", shape="logo", logo_path="non-esiste.png"))
+
+
+def test_font_dal_computer(tmp_path):
+    import shutil
+
+    from rimtag.text2d import FONT_DIR, FONTS, register_font
+
+    copia = tmp_path / "MioFont.ttf"
+    shutil.copy(FONT_DIR / "VarelaRound-Regular.ttf", copia)
+    name = register_font(copia)
+    assert name.endswith("(dal computer)") and name in FONTS
+    m = build_tag(TagParams(name="Arianna", font=name, mount="portachiavi"))
+    assert len(m.combined().decompose()) == 1
+    # il progetto ricorda il file e lo ricarica
+    save_project(tmp_path / "p.rimtag", ["Arianna"], m.params)
+    del FONTS[name]
+    _, q, _ = load_project(tmp_path / "p.rimtag")
+    assert q.font == name
+    # file sparito: il progetto si apre lo stesso col font predefinito e un avviso
+    del FONTS[name]
+    copia.unlink()
+    _, r, extra = load_project(tmp_path / "p.rimtag")
+    assert r.font == TagParams().font and "non trovato" in extra["avviso"]

@@ -13,7 +13,7 @@ from .project import load_project
 from .tag import (
     DESCENDER_MODES, KEY_SIDES, MOUNTS, PATTERNS, SHAPES, TEXT_STYLES, TagParams, build_tag, filament_grams,
 )
-from .text2d import FONTS
+from .text2d import FONTS, register_font
 
 
 def safe_filename(name: str) -> str:
@@ -24,7 +24,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="rimtag", description=__doc__)
     ap.add_argument("names", nargs="*", help="nomi (oppure --project)")
     ap.add_argument("--project", type=Path, help="progetto .rimtag: nomi e impostazioni")
-    ap.add_argument("--font", choices=list(FONTS), default="Pacifico")
+    ap.add_argument("--font", default="Pacifico", help="nome del font: " + ", ".join(FONTS))
+    ap.add_argument("--font-file", type=Path, help="font TTF/OTF dal computer (sostituisce --font)")
     ap.add_argument("--shape", choices=SHAPES, default="nome", help="forma della targhetta")
     ap.add_argument("--shape-height", type=float, default=75.0, help="altezza di albero e bastoncino in mm")
     ap.add_argument("--mount", choices=MOUNTS, default="fessura")
@@ -53,6 +54,10 @@ def main(argv=None) -> int:
     ap.add_argument("--stem", type=float, default=7.0, help="diametro dello stelo in mm")
     ap.add_argument("-o", "--out", type=Path, default=Path("."))
     args = ap.parse_args(argv)
+    if args.font_file:
+        args.font = register_font(args.font_file)
+    elif args.font not in FONTS:
+        ap.error(f"font sconosciuto: {args.font}")
 
     args.out.mkdir(parents=True, exist_ok=True)
     if args.project:
