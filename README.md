@@ -68,7 +68,7 @@ Su Windows al posto di `.venv/bin/python` si usa `.venv\Scripts\python`.
 
 ## Stato
 
-Versione 0.4: 14 font corsivi; attacchi
+Versione 0.5: 16 font (14 corsivi, 2 stampatello); logo da immagine; attacchi
 fessura, gancio laterale e anello; forme albero e bastoncino; export STL e 3MF; mai stampato davvero.
 
 ## Creare gli eseguibili
