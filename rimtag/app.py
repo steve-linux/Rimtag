@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
     QGroupBox, QHBoxLayout, QLabel, QListWidget, QMainWindow, QMessageBox, QPlainTextEdit,
-    QPushButton, QSplitter, QVBoxLayout, QWidget,
+    QPushButton, QScrollArea, QSplitter, QVBoxLayout, QWidget,
 )
 
 from . import __version__
@@ -69,7 +69,9 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"RimTag {__version__}")
-        self.resize(1200, 760)
+        # dimensione iniziale: al massimo il 90% dello spazio libero
+        avail = QApplication.primaryScreen().availableGeometry()
+        self.resize(min(1200, int(avail.width() * 0.9)), min(820, int(avail.height() * 0.9)))
         self.model = None
 
         # --- colonna dei comandi ---
@@ -91,6 +93,8 @@ class MainWindow(QMainWindow):
         d = TagParams()
         self.cap = _spin(d.cap_height, 5, 40, 0.5)
         self.shape_h = _spin(d.shape_height, 40, 150, 1)
+        self.bold = _spin(d.bold, 0, 1.5, 0.1)
+        self.bold.setToolTip("Ingrossa i tratti: utile coi font sottili come Great Vibes, Allura, Parisienne")
         self.text_t = _spin(d.text_thickness, 0.4, 5, 0.2)
         self.base_t = _spin(d.base_thickness, 0.8, 6, 0.2)
         self.border = _spin(d.border, 0.6, 6, 0.2)
@@ -109,6 +113,7 @@ class MainWindow(QMainWindow):
         form.addRow("Altezza forma", self.shape_h)
         form.addRow("Font", self.font_box)
         form.addRow("Altezza maiuscole", self.cap)
+        form.addRow("Ingrossa lettere", self.bold)
         form.addRow("Rilievo scritta", self.text_t)
         form.addRow("Spessore base", self.base_t)
         form.addRow("Bordo attorno", self.border)
@@ -167,15 +172,22 @@ class MainWindow(QMainWindow):
         left.addWidget(self.btn_all)
         left_w = QWidget()
         left_w.setLayout(left)
-        left_w.setMinimumWidth(320)
-        left_w.setMaximumWidth(400)
+        # i comandi scorrono: così la finestra non chiede più spazio dello
+        # schermo e si può massimizzare anche su schermi bassi
+        left_scroll = QScrollArea()
+        left_scroll.setWidget(left_w)
+        left_scroll.setWidgetResizable(True)
+        left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        left_scroll.setFrameShape(QScrollArea.NoFrame)
+        left_scroll.setMinimumWidth(340)
+        left_scroll.setMaximumWidth(430)
 
         # --- anteprima 3D ---
         self.viewer = MeshViewer(self)
         self.viewer.setToolTip("Sinistro: ruota · Destro: sposta · Rotella: zoom · Doppio clic: vista iniziale")
 
         split = QSplitter()
-        split.addWidget(left_w)
+        split.addWidget(left_scroll)
         split.addWidget(self.viewer)
         split.setStretchFactor(1, 1)
         self.setCentralWidget(split)
@@ -191,7 +203,7 @@ class MainWindow(QMainWindow):
         for w in (self.font_box, self.mount_box, self.shape_box):
             w.currentIndexChanged.connect(lambda _=None: self.schedule_update(reset_camera=True))
         self.material.currentIndexChanged.connect(lambda _=None: self.schedule_update())
-        for s in (self.cap, self.text_t, self.base_t, self.border, self.glass, self.slot_depth, self.stem, self.hook_len, self.shape_h):
+        for s in (self.cap, self.text_t, self.base_t, self.border, self.glass, self.slot_depth, self.stem, self.hook_len, self.shape_h, self.bold):
             s.valueChanged.connect(lambda _=None: self.schedule_update())
         self.mount_box.currentIndexChanged.connect(self._mount_changed)
         self.shape_box.currentIndexChanged.connect(self._mount_changed)
@@ -210,6 +222,7 @@ class MainWindow(QMainWindow):
             font=self.font_box.currentText(),
             cap_height=self.cap.value(),
             text_thickness=self.text_t.value(),
+            bold=self.bold.value(),
             base_thickness=self.base_t.value(),
             border=self.border.value(),
             mount=self.mount_box.currentData(),

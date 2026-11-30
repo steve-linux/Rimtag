@@ -41,6 +41,7 @@ class TagParams:
     cap_height: float = 12.0  # mm, altezza delle maiuscole
     text_thickness: float = 1.0  # mm, rilievo della scritta sopra la base
     base_thickness: float = 2.0  # mm
+    bold: float = 0.0  # mm aggiunti allo spessore dei tratti (font sottili)
     border: float = 1.6  # mm, quanto la base sporge attorno alle lettere
     bridge_width: float = 2.0  # mm, ponticelli tra pezzi staccati
     shape: str = "nome"
@@ -84,6 +85,29 @@ class TagModel:
 
     def volume_mm3(self) -> float:
         return self.combined().volume()
+
+
+THIN_STROKE = 0.8  # mm: tratti più sottili si stampano male
+
+
+def _name_outline(p: TagParams, cap_height: float) -> BaseGeometry:
+    """Contorno del nome, con i tratti ingrossati se richiesto."""
+    t = text_outline(p.name.strip(), p.font, cap_height)
+    if p.bold > 0:
+        t = t.buffer(p.bold / 2, join_style="round", quad_segs=8)
+    return t
+
+
+def _thin_warning(text: BaseGeometry) -> list[str]:
+    """Avvisa se una parte importante della scritta ha tratti troppo sottili."""
+    if text.is_empty:
+        return []
+    r = THIN_STROKE / 2
+    lost = 1 - text.buffer(-r).buffer(r).area / text.area
+    if lost > 0.15:
+        return [f"tratti sottili ({lost:.0%} sotto {THIN_STROKE:.1f} mm): "
+                "usa «Ingrossa lettere» o aumenta l'altezza"]
+    return []
 
 
 def _connect(geom: BaseGeometry, width: float) -> BaseGeometry:
@@ -248,7 +272,7 @@ def _fit_vertical_text(p: TagParams, area: BaseGeometry, warnings: list[str]) ->
     cx, cy = area.centroid.x, area.centroid.y
     cap = (ax1 - ax0) * 0.62
     for _ in range(40):
-        t = text_outline(p.name.strip(), p.font, cap)
+        t = _name_outline(p, cap)
         t = affinity.rotate(t, 90, origin=(0, 0))
         tx0, ty0, tx1, ty1 = t.bounds
         t = affinity.translate(t, cx - (tx0 + tx1) / 2, cy - (ty0 + ty1) / 2)
@@ -268,6 +292,7 @@ def _build_shape(p: TagParams) -> TagModel:
         shape, slot, area = _candy_cane(p)
     text = _fit_vertical_text(p, area.difference(slot.buffer(1.2)), warnings)
     text = unary_union([g for g in as_polygons(text) if g.area > 0.05])
+    warnings += _thin_warning(text)
     base = shape.difference(slot).buffer(0)
     top = text
     if p.shape == "bastoncino":
@@ -305,11 +330,12 @@ def build_tag(p: TagParams) -> TagModel:
     if p.shape != "nome":
         return _build_shape(p)
 
-    text = text_outline(name, p.font, p.cap_height)
+    text = _name_outline(p, p.cap_height)
     if text.is_empty:
         raise ValueError("il font non ha caratteri per questo nome")
     # elimina briciole troppo piccole per essere stampate
     text = unary_union([g for g in as_polygons(text) if g.area > 0.05])
+    warnings += _thin_warning(text)
 
     base = text.buffer(p.border, join_style="round", quad_segs=12)
     n_pieces = len(as_polygons(base))

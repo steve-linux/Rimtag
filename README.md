@@ -5,7 +5,8 @@ da agganciare al bordo di bicchieri, calici e tazze.
 
 ## Cosa farà
 
-- Nome (o lista di nomi) in font corsivi a licenza libera (OFL)
+- Nome (o lista di nomi) in 14 font corsivi a licenza libera, con l'opzione
+  «Ingrossa lettere» e un avviso per i font troppo sottili da stampare
 - Forme: contorno del nome, albero di Natale, bastoncino di zucchero a strisce
   (nelle ultime due il nome è in verticale e la fessura è già nel disegno)
 - Attacchi: fessura sul bordo, gancio laterale a U, anello per lo stelo, nessuno
@@ -54,7 +55,7 @@ Su Windows al posto di `.venv/bin/python` si usa `.venv\Scripts\python`.
 
 ## Stato
 
-Prototipo 0.1: font Pacifico, Dancing Script, Great Vibes, Lobster; attacchi
+Prototipo 0.1: 14 font corsivi; attacchi
 fessura, gancio laterale e anello; forme albero e bastoncino; export STL e 3MF; mai stampato davvero.
 
 ## Creare gli eseguibili
@@ -70,7 +71,16 @@ Su GitHub lo fa da solo il workflow `Build` per Windows e Linux; con un tag
 
 ## Font
 
-I font in `rimtag/fonts` sono sotto SIL Open Font License (testi `OFL-*.txt`).
+![I 14 font](docs/font.png)
+
+Pacifico, Allura, Cookie, Damion, Dancing Script, Grand Hotel, Great Vibes,
+Leckerli One, Lobster, Mr Dafoe, Norican, Parisienne, Satisfy, Yellowtail.
+Quelli segnati «sottile» hanno tratti sotto 0,8 mm a 12 mm di altezza: conviene
+ingrossarli di 0,5–0,6 mm o fare le lettere più grandi.
+
+I font in `rimtag/fonts` vengono da Google Fonts: quasi tutti sotto SIL Open
+Font License (testi `OFL-*.txt`), Satisfy e Yellowtail sotto Apache 2.0
+(testi `APACHE-*.txt`).
 
 ## Licenza
 

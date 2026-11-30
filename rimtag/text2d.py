@@ -25,9 +25,19 @@ FONT_DIR = Path(__file__).parent / "fonts"
 # Nome mostrato nell'interfaccia -> (file, variazioni del font variabile)
 FONTS: dict[str, tuple[str, dict[str, float]]] = {
     "Pacifico": ("Pacifico-Regular.ttf", {}),
+    "Allura": ("Allura-Regular.ttf", {}),
+    "Cookie": ("Cookie-Regular.ttf", {}),
+    "Damion": ("Damion-Regular.ttf", {}),
     "Dancing Script": ("DancingScript.ttf", {"wght": 700}),
+    "Grand Hotel": ("GrandHotel-Regular.ttf", {}),
     "Great Vibes": ("GreatVibes-Regular.ttf", {}),
+    "Leckerli One": ("LeckerliOne-Regular.ttf", {}),
     "Lobster": ("Lobster-Regular.ttf", {}),
+    "Mr Dafoe": ("MrDafoe-Regular.ttf", {}),
+    "Norican": ("Norican-Regular.ttf", {}),
+    "Parisienne": ("Parisienne-Regular.ttf", {}),
+    "Satisfy": ("Satisfy-Regular.ttf", {}),
+    "Yellowtail": ("Yellowtail-Regular.ttf", {}),
 }
 
 
@@ -94,10 +104,18 @@ def _load(name: str) -> _LoadedFont:
         hb_font.set_variations(variations)
     glyphset = ttfont.getGlyphSet(location=variations or None)
     upem = ttfont["head"].unitsPerEm
-    os2 = ttfont["OS/2"]
-    cap = getattr(os2, "sCapHeight", 0) or 0
+    # altezza delle maiuscole misurata sulla «H»: il valore dichiarato nel
+    # font (OS/2 sCapHeight) in alcuni font è sbagliato o assente
+    cap = 0.0
+    gname = ttfont.getBestCmap().get(ord("H"))
+    if gname:
+        pen = _FlattenPen(glyphset)
+        glyphset[gname].draw(pen)
+        ys = [y for c in pen.contours for _, y in c]
+        if ys:
+            cap = max(ys)
     if cap <= 0:
-        cap = upem * 0.7
+        cap = getattr(ttfont["OS/2"], "sCapHeight", 0) or upem * 0.7
     return _LoadedFont(ttfont, hb_font, glyphset, upem, float(cap))
 
 
