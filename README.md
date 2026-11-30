@@ -18,3 +18,12 @@ da agganciare al bordo di bicchieri, calici e tazze.
 - PyInstaller per gli eseguibili Windows e Linux
 
 Stato: in progettazione.
+
+## Licenza
+
+Copyright (C) 2026 Stefano Spagnolo
+
+RimTag è software libero: puoi ridistribuirlo e/o modificarlo secondo i termini
+della GNU General Public License pubblicata dalla Free Software Foundation,
+versione 3 oppure (a tua scelta) qualsiasi versione successiva
+(`SPDX-License-Identifier: GPL-3.0-or-later`). Il testo completo è nel file [LICENSE](LICENSE).
