@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from . import __version__
 from .cli import safe_filename
 from .export import arrange, write_3mf, write_plate_3mf, write_plate_stl, write_stl
+from .laser import write_dxf, write_laser, write_svg
 from .project import load_project, save_project
 from .tag import (
     DENSITY, DESCENDER_MODES, KEY_SIDES, MEDALS, MOUNTS, NAME_SHAPES, PATTERNS, SHAPES, TEXT_STYLES,
@@ -195,6 +196,11 @@ class MainWindow(QMainWindow):
         self.logo_thr.setToolTip("Sotto questa luminosità un pixel fa parte del logo (0 = scelta da sola)")
         self.logo_inv = QCheckBox("Inverti (logo chiaro su fondo scuro)")
         self.logo_name = QCheckBox("Nome sotto il logo")
+        self.kerf = _spin(0.0, 0, 1, 0.05, decimals=2)
+        self.kerf.setToolTip("Larghezza del taglio del laser: il pezzo viene allargato di metà kerf\n"
+                             "per uscire della misura giusta (CO2 tipico 0,1–0,2 mm, diodo 0,05–0,1 mm)")
+        self.engrave = QCheckBox("Incidi la scritta")
+        self.engrave.setChecked(True)
         self.plate_w = _spin(256, 100, 500, 1, decimals=0)
         self.plate_d = _spin(256, 100, 500, 1, decimals=0)
 
@@ -259,7 +265,9 @@ class MainWindow(QMainWindow):
         prow.addWidget(self.plate_w)
         prow.addWidget(QLabel("×"))
         prow.addWidget(self.plate_d)
-        cform.addRow("Piatto stampante", prow)
+        cform.addRow("Piatto / piano laser", prow)
+        cform.addRow("Kerf del laser", self.kerf)
+        cform.addRow("", self.engrave)
         color_group = QGroupBox("Colori e filamento")
         color_group.setLayout(cform)
 
@@ -273,8 +281,12 @@ class MainWindow(QMainWindow):
         self.btn_stl = QPushButton("Esporta STL…")
         self.btn_3mf = QPushButton("Esporta 3MF a due colori…")
         self.btn_all = QPushButton("Esporta tutti i nomi (un file per nome)…")
+        self.btn_laser = QPushButton("Esporta per taglio laser (SVG/DXF)…")
+        self.btn_laser.setToolTip("Contorno da tagliare (rosso) e scritta da incidere (nero/blu), in millimetri")
+        self.btn_laser.clicked.connect(self.export_laser)
         self.btn_plate = QPushButton("Sistema tutti i nomi sul piatto…")
-        self.btn_plate.setToolTip("Un solo 3MF (e STL) con tutti i nomi disposti sul piatto; se non ci stanno, più piatti")
+        self.btn_plate.setToolTip("Un solo 3MF e STL con tutti i nomi disposti sul piatto (più SVG e DXF per il laser);\n"
+                                  "se non ci stanno, più piatti")
         self.btn_stl.clicked.connect(lambda: self.export_one("stl"))
         self.btn_3mf.clicked.connect(lambda: self.export_one("3mf"))
         self.btn_all.clicked.connect(self.export_all)
@@ -306,6 +318,7 @@ class MainWindow(QMainWindow):
         left.addStretch()
         left.addWidget(self.btn_stl)
         left.addWidget(self.btn_3mf)
+        left.addWidget(self.btn_laser)
         left.addWidget(self.btn_all)
         left.addWidget(self.btn_plate)
         left_w = QWidget()
@@ -538,6 +551,7 @@ class MainWindow(QMainWindow):
     # --- progetto ---
     def _extra(self) -> dict:
         return {"materiale": self.material.currentText(), "prezzo": self.price.value(),
+                "kerf": self.kerf.value(), "incidi": self.engrave.isChecked(),
                 "unita": self.unit_box.currentText(), "piatto": [self.plate_w.value(), self.plate_d.value()]}
 
     def save_project(self):
@@ -570,6 +584,10 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Progetto aperto", extra["avviso"])
         if extra.get("materiale") in DENSITY:
             self.material.setCurrentText(extra["materiale"])
+        if "kerf" in extra:
+            self.kerf.setValue(float(extra["kerf"]))
+        if "incidi" in extra:
+            self.engrave.setChecked(bool(extra["incidi"]))
         if "prezzo" in extra:
             self.price.setValue(float(extra["prezzo"]))
         if extra.get("unita") in UNITS:
@@ -706,12 +724,34 @@ class MainWindow(QMainWindow):
             out = stem if len(plates) == 1 else Path(f"{stem}_{i}")
             write_plate_3mf(items, out.with_suffix(".3mf"))
             write_plate_stl(items, out.with_suffix(".stl"))
+            # stesso piano anche per il laser
+            sheet = (self.plate_w.value(), self.plate_d.value())
+            write_svg(items, out.with_suffix(".svg"), self.kerf.value(), self.engrave.isChecked(), sheet)
+            write_dxf(items, out.with_suffix(".dxf"), self.kerf.value(), self.engrave.isChecked())
             written.append(out.with_suffix(".3mf").name)
         if errors:
             QMessageBox.warning(self, "Alcuni nomi non sono riusciti", "\n".join(errors))
         if written:
             what = "1 piatto" if len(written) == 1 else f"{len(written)} piatti"
             self.statusBar().showMessage(f"{len(models)} nomi su {what}: {', '.join(written)}", 8000)
+
+    def export_laser(self):
+        if self.model is None:
+            return
+        name = safe_filename(self.model.params.name)
+        path, filt = QFileDialog.getSaveFileName(self, "Esporta per taglio laser", f"{name}.svg",
+                                                 "SVG (*.svg);;DXF (*.dxf)")
+        if not path:
+            return
+        ext = ".dxf" if "dxf" in filt.lower() and not path.lower().endswith(".svg") else ".svg"
+        if not path.lower().endswith((".svg", ".dxf")):
+            path += ext
+        try:
+            write_laser(self.model, path, self.kerf.value(), self.engrave.isChecked())
+        except Exception as e:
+            QMessageBox.critical(self, "Esportazione non riuscita", str(e))
+            return
+        self.statusBar().showMessage(f"Salvato {path}", 5000)
 
     def export_all(self):
         names = self.name_lines()

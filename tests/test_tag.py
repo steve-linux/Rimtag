@@ -231,3 +231,36 @@ def test_font_dal_computer(tmp_path):
     copia.unlink()
     _, r, extra = load_project(tmp_path / "p.rimtag")
     assert r.font == TagParams().font and "non trovato" in extra["avviso"]
+
+
+def test_laser_svg_dxf(tmp_path):
+    import xml.etree.ElementTree as ET
+
+    from rimtag.laser import write_dxf, write_svg
+
+    m = build_tag(TagParams(name="GABRY", font="Anton (stampatello)", shape="targhetta", mount="portachiavi"))
+    write_svg([(m, 0, 0)], tmp_path / "t.svg")
+    root = ET.parse(tmp_path / "t.svg").getroot()
+    ns = "{http://www.w3.org/2000/svg}"
+    groups = {g.get("id"): g for g in root.iter(ns + "g")}
+    assert set(groups) == {"TAGLIO", "INCISIONE"}
+    assert groups["TAGLIO"].get("stroke") == "#ff0000"
+    # misura reale in mm: targhetta + 1 mm di margine
+    x0, y0, x1, y1 = m.base2d.bounds
+    assert abs(float(root.get("width").rstrip("mm")) - (x1 - x0 + 2)) < 0.01
+    write_dxf([(m, 0, 0)], tmp_path / "t.dxf")
+    dxf = (tmp_path / "t.dxf").read_text()
+    assert dxf.count("POLYLINE") == dxf.count("SEQEND") > 2
+    assert "TAGLIO" in dxf and "INCISIONE" in dxf and dxf.rstrip().endswith("EOF")
+
+
+def test_laser_kerf_e_lettere_piatte():
+    from rimtag.laser import laser_geometry
+
+    m = build_tag(TagParams(name="Lisa", mount="portachiavi"))
+    cut0, _ = laser_geometry(m)
+    cut1, _ = laser_geometry(m, kerf=0.2)
+    assert abs((cut1.bounds[2] - cut1.bounds[0]) - (cut0.bounds[2] - cut0.bounds[0]) - 0.2) < 0.01
+    flat = build_tag(TagParams(name="LISA", font="Anton (stampatello)", mount="gancio", flat=True))
+    _, text = laser_geometry(flat)
+    assert text.is_empty  # le lettere piatte si tagliano soltanto

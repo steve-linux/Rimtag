@@ -9,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from .export import arrange, write_3mf, write_plate_3mf, write_plate_stl, write_stl
+from .laser import write_dxf, write_svg
 from .project import load_project
 from .tag import (
     DESCENDER_MODES, KEY_SIDES, MOUNTS, PATTERNS, SHAPES, TEXT_STYLES, TagParams, build_tag, filament_grams,
@@ -51,6 +52,9 @@ def main(argv=None) -> int:
     ap.add_argument("--logo-size", type=float, default=35.0, help="lato più lungo del logo in mm")
     ap.add_argument("--logo-invert", action="store_true", help="logo chiaro su fondo scuro")
     ap.add_argument("--logo-name", action="store_true", help="aggiunge il nome sotto il logo")
+    ap.add_argument("--laser", action="store_true", help="scrive anche SVG e DXF per il taglio laser")
+    ap.add_argument("--kerf", type=float, default=0.0, help="laser: larghezza del taglio in mm")
+    ap.add_argument("--no-engrave", action="store_true", help="laser: solo taglio, senza incidere la scritta")
     ap.add_argument("--stem", type=float, default=7.0, help="diametro dello stelo in mm")
     ap.add_argument("-o", "--out", type=Path, default=Path("."))
     args = ap.parse_args(argv)
@@ -92,12 +96,18 @@ def main(argv=None) -> int:
             stem = args.out / safe_filename(name)
             write_stl(model, stem.with_suffix(".stl"))
             write_3mf(model, stem.with_suffix(".3mf"))
+            if args.laser:
+                write_svg([(model, 0, 0)], stem.with_suffix(".svg"), args.kerf, not args.no_engrave)
+                write_dxf([(model, 0, 0)], stem.with_suffix(".dxf"), args.kerf, not args.no_engrave)
     if args.plate:
         plates = arrange(models, *args.plate)
         for i, items in enumerate(plates, 1):
             stem = args.out / ("piatto" if len(plates) == 1 else f"piatto_{i}")
             write_plate_3mf(items, stem.with_suffix(".3mf"))
             write_plate_stl(items, stem.with_suffix(".stl"))
+            if args.laser:
+                write_svg(items, stem.with_suffix(".svg"), args.kerf, not args.no_engrave, tuple(args.plate))
+                write_dxf(items, stem.with_suffix(".dxf"), args.kerf, not args.no_engrave)
         print(f"{len(models)} nomi su {len(plates)} piatt{'o' if len(plates) == 1 else 'i'}")
     return 0
 
