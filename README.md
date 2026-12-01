@@ -28,7 +28,8 @@ da agganciare al bordo di bicchieri, calici e tazze.
 - Progetti salvabili (.rimtag) e pulsante «Casuale» per provare stili diversi
 - «Sistema sul piatto»: tutti i nomi in un solo 3MF/STL, su uno o più piatti
 - Taglio laser: SVG e DXF in mm con i livelli TAGLIO (contorno, rosso) e
-  INCISIONE (scritta), compensazione del kerf, anche con tutti i nomi sul piano
+  INCISIONE (scritta), compensazione del kerf, anche con tutti i nomi sul piano;
+  guida passo passo in PDF: [docs/Guida_RimTag_taglio_laser.pdf](docs/Guida_RimTag_taglio_laser.pdf)
 - Esportazione in **STL** e **3MF** a più colori (nome e base su filamenti diversi)
 - Stima del filamento e del costo (PLA, PLA opaco, PLA seta, PETG, ABS)
 
