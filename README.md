@@ -22,8 +22,8 @@ da agganciare al bordo di bicchieri, calici e tazze.
   (foro per l'anello con diametro, lato e posizione a scelta), nessuno
 - Spessore del bicchiere regolabile
 - Anteprima 3D ruotabile con le misure esterne in tempo reale (mm, cm o pollici)
-- Tema chiaro, scuro o automatico (come il sistema) e piano a quadretti da 10 mm sotto il pezzo
   e viste rapide (iniziale, dall'alto, di lato)
+- Tema chiaro, scuro o automatico (come il sistema) e piano a quadretti da 10 mm sotto il pezzo
 - Sezione verticale dinamica: un cursore taglia il pezzo per vedere l'interno
   (per esempio la tasca NFC)
 - Progetti salvabili (.rimtag) e pulsante «Casuale» per provare stili diversi
