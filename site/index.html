@@ -121,7 +121,11 @@ section.alt .card { background: var(--bg); }
 .steps span { color: var(--muted); font-size: .95rem; }
 @media (max-width: 900px) { .steps { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 520px) { .steps { grid-template-columns: 1fr; } }
-.screenshot { margin-top: 36px; border-radius: var(--radius); border: 1px solid var(--line); box-shadow: 0 20px 50px rgba(20, 30, 50, .12); }
+.shots { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 36px; }
+.shots figure { margin: 0; }
+.shots figcaption { text-align: center; color: var(--muted); font-size: .92rem; margin-top: 10px; }
+@media (max-width: 760px) { .shots { grid-template-columns: 1fr; } }
+.screenshot { border-radius: var(--radius); border: 1px solid var(--line); box-shadow: 0 20px 50px rgba(20, 30, 50, .12); }
 
 /* download */
 .downloads { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
@@ -172,7 +176,7 @@ footer a { color: var(--muted); }
           Codice su GitHub
         </a>
       </div>
-      <small>Windows e Linux · gratuito e open source (GPL 3) · versione 0.7.0</small>
+      <small>Windows e Linux · gratuito e open source (GPL 3) · versione 0.8.0</small>
     </div>
     <div class="hero-art">
       <img src="img/tag-giulia.png" alt="Targhetta Giulia in corsivo rosso con fessura per il bicchiere" width="600" height="600">
@@ -193,7 +197,7 @@ footer a { color: var(--muted); }
       <figure><img src="img/tag-marco.png" alt="Marco targhetta portachiavi" width="600" height="600"><figcaption>Targhetta portachiavi</figcaption></figure>
       <figure><img src="img/tag-sofia.png" alt="Sofia cuore" width="600" height="600"><figcaption>Cuore</figcaption></figure>
       <figure><img src="img/tag-leo.png" alt="Leo gatto" width="600" height="600"><figcaption>Gatto</figcaption></figure>
-      <figure><img src="img/tag-luca.png" alt="Ale medaglietta tonda" width="600" height="600"><figcaption>Medaglietta tonda</figcaption></figure>
+      <figure><img src="img/tag-luca.png" alt="Luca medaglietta tonda con foro portachiavi" width="600" height="600"><figcaption>Medaglietta tonda</figcaption></figure>
       <figure><img src="img/tag-noel.png" alt="Noel albero di Natale" width="600" height="600"><figcaption>Albero di Natale</figcaption></figure>
       <figure><img src="img/tag-anna.png" alt="Anna bastoncino di zucchero" width="600" height="600"><figcaption>Bastoncino di zucchero</figcaption></figure>
     </div>
@@ -233,7 +237,7 @@ footer a { color: var(--muted); }
       <div class="card">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M12 3v18"/><circle cx="12" cy="12" r="8"/></svg></div>
         <h3>Anteprima con le misure</h3>
-        <p>Ruoti il pezzo, lo guardi dall'alto o di lato, lo tagli in sezione per vedere dentro. Misure in mm, cm o pollici.</p>
+        <p>Ruoti il pezzo, lo guardi dall'alto o di lato, lo tagli in sezione. Misure in mm, cm o pollici, quadretti da 10 mm, tema chiaro o scuro.</p>
       </div>
       <div class="card">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V8l8-4 8 4v12"/><path d="M9 20v-6h6v6"/></svg></div>
@@ -295,7 +299,11 @@ footer a { color: var(--muted); }
       <li><b>Scegli l'attacco</b><span>Bicchiere, calice o portachiavi, con le misure del tuo vetro o del tuo anellino.</span></li>
       <li><b>Esporta</b><span>STL o 3MF per lo slicer, SVG o DXF per il laser, uno per nome o tutti su un piatto.</span></li>
     </ol>
-    <img class="screenshot" src="img/app.png" alt="La finestra di RimTag: comandi a sinistra, anteprima 3D a destra" width="1400" height="900">
+    <div class="shots">
+      <figure><img class="screenshot" src="img/app-chiaro.png" alt="RimTag col tema chiaro: comandi a sinistra, anteprima 3D sul piano a quadretti" width="1500" height="900"><figcaption>Tema chiaro</figcaption></figure>
+      <figure><img class="screenshot" src="img/app-scuro.png" alt="RimTag col tema scuro: comandi a sinistra, anteprima 3D sul piano a quadretti" width="1500" height="900"><figcaption>Tema scuro</figcaption></figure>
+    </div>
+    <p class="note">Il tema si sceglie in alto a destra: <b>Automatico</b> segue il chiaro o scuro del computer. Il piano a quadretti (un quadretto = 10 mm) mostra subito la grandezza reale della targhetta.</p>
   </div>
 </section>
 
