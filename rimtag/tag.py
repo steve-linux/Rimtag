@@ -360,7 +360,9 @@ def _inner_hole(p: TagParams, shape: BaseGeometry, text: BaseGeometry, frame) ->
     inner = shape.buffer(-(r_hole + p.key_wall))
     if inner.is_empty:
         return None
-    excl = text.buffer(1.0 + r_hole)
+    # lontano dal nome intero, non solo dai tratti: senza l'involucro il foro
+    # può finire negli spazi vuoti di una lettera (es. nell'angolo della L)
+    excl = text.convex_hull.buffer(1.0 + r_hole)
     x0, y0, x1, y1 = frame
     sx0, sy0, sx1, sy1 = shape.bounds
     t = min(max(p.key_pos, 0.0), 100.0) / 100.0

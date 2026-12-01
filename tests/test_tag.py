@@ -108,6 +108,18 @@ def test_medagliette_col_foro(shape, side):
     assert any(abs(2 * (h.area / 3.14159) ** 0.5 - 4.5) < 0.2 for h in holes)
 
 
+@pytest.mark.parametrize("shape", MEDALS)
+@pytest.mark.parametrize("side", KEY_SIDES)
+@pytest.mark.parametrize("name", ["Luca", "Elio", "Jo"])
+def test_foro_fuori_dal_nome(shape, side, name):
+    # il foro non deve finire negli spazi vuoti di una lettera (angolo della L)
+    m = build_tag(TagParams(name=name, font="Varela Round (tipo Arial Rounded)", shape=shape,
+                            mount="portachiavi", key_side=side))
+    hull = m.text2d.convex_hull
+    holes = [Polygon(r) for g in as_polygons(m.base2d) for r in g.interiors]
+    assert holes and not any(h.intersects(hull) for h in holes)
+
+
 @pytest.mark.parametrize("style", TEXT_STYLES)
 @pytest.mark.parametrize("pattern", PATTERNS)
 def test_stili_e_motivi(tmp_path, style, pattern):
