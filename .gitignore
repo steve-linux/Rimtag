@@ -7,3 +7,4 @@ dist/
 !packaging/rimtag.spec
 *.stl
 *.3mf
+.netlify

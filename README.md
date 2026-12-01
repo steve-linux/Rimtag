@@ -35,6 +35,8 @@ da agganciare al bordo di bicchieri, calici e tazze.
 
 ## Scaricare l'app
 
+Sito: **https://rimtag.netlify.app** (esempi, funzioni e download).
+
 Gli eseguibili per Windows e Linux si trovano nelle
 [release](https://github.com/steve-linux/Rimtag/releases): si scompatta
 l'archivio e si avvia `RimTag` (Linux) o `RimTag.exe` (Windows).
