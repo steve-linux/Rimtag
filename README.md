@@ -76,9 +76,9 @@ Su Windows al posto di `.venv/bin/python` si usa `.venv\Scripts\python`.
 
 ## Stato
 
-Versione 0.7.0: 18 font più quelli del computer; logo da immagine; sezione; attacchi
+Versione 0.8.0: 18 font più quelli del computer; logo da immagine; sezione; attacchi
 fessura, gancio laterale, anello e portachiavi; forme albero e bastoncino; export STL, 3MF
-e per taglio laser (SVG/DXF); gancio laterale provato in stampa, taglio laser non ancora provato.
+e per taglio laser (SVG/DXF); tema chiaro e scuro; gancio laterale provato in stampa, taglio laser non ancora provato.
 
 ## Creare gli eseguibili
 
