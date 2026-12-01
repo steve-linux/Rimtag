@@ -276,3 +276,29 @@ def test_laser_kerf_e_lettere_piatte():
     flat = build_tag(TagParams(name="LISA", font="Anton (stampatello)", mount="gancio", flat=True))
     _, text = laser_geometry(flat)
     assert text.is_empty  # le lettere piatte si tagliano soltanto
+
+
+def test_griglia_sotto_il_pezzo():
+    import numpy as np
+    from rimtag.viewer import GRID_STEP, grid_lines
+    lo, hi = np.array([3.0, -7.0, 0.0]), np.array([51.0, 20.0, 3.0])
+    minor, major, radius = grid_lines(lo, hi)
+    allx = np.vstack([minor, major])
+    # appena sotto la faccia d'appoggio, più larga del pezzo
+    assert np.allclose(allx[:, 2], -0.02)
+    assert allx[:, 0].min() < lo[0] and allx[:, 0].max() > hi[0]
+    assert radius >= 6 * GRID_STEP
+    # le righe marcate cadono sui multipli di 5 quadretti
+    vertical = major[0::2][np.isclose(major[0::2, 0], major[1::2, 0])]
+    assert len(vertical) and all(abs(x / (5 * GRID_STEP) - round(x / (5 * GRID_STEP))) < 1e-6 for x in vertical[:, 0])
+
+
+def test_tema_scuro_e_chiaro():
+    from PySide6.QtWidgets import QApplication
+    from rimtag import theme
+    app = QApplication.instance() or QApplication([])
+    assert theme.apply(app, "scuro") == "scuro"
+    assert app.palette().color(app.palette().ColorRole.Window).lightness() < 80
+    assert theme.apply(app, "chiaro") == "chiaro"
+    assert app.palette().color(app.palette().ColorRole.Window).lightness() > 128
+    assert theme.apply(app, "automatico") in ("chiaro", "scuro")

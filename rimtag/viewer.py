@@ -23,6 +23,17 @@ GL_DEPTH_BUFFER_BIT = 0x0100
 GL_DEPTH_TEST = 0x0B71
 GL_TRIANGLES = 0x0004
 GL_FLOAT = 0x1406
+GL_LINES = 0x0001
+
+# colori dell'anteprima per i due temi: sfondo, griglia fine, griglia ogni
+# 5 righe, linee e riquadri delle quote
+THEMES = {
+    "chiaro": dict(bg="#eceef1", minor="#d8dce3", major="#bcc2cc", dim_line=(90, 90, 95),
+                   label_bg=(255, 255, 255, 235), label_border=(120, 120, 125), label_text=(40, 40, 45)),
+    "scuro": dict(bg="#1c1d20", minor="#2b2d32", major="#454952", dim_line=(170, 172, 178),
+                  label_bg=(48, 50, 56, 240), label_border=(95, 98, 106), label_text=(232, 233, 236)),
+}
+GRID_STEP = 10.0  # mm tra le righe della griglia (una riga più marcata ogni 5)
 
 VERTEX_SHADER = """
 attribute highp vec3 a_pos;
@@ -70,6 +81,59 @@ void main() {
 }
 """
 
+# griglia sul piano d'appoggio: linee semplici che sfumano verso i bordi
+GRID_VERTEX_SHADER = """
+attribute highp vec3 a_pos;
+uniform highp mat4 u_mvp;
+varying highp vec2 v_xy;
+void main() {
+    v_xy = a_pos.xy;
+    gl_Position = u_mvp * vec4(a_pos, 1.0);
+}
+"""
+
+GRID_FRAGMENT_SHADER = """
+#ifdef GL_ES
+precision mediump float;
+#endif
+uniform vec4 u_color;
+uniform vec3 u_bg;
+uniform highp vec3 u_fade;  // centro (xy) e raggio della sfumatura
+varying highp vec2 v_xy;
+void main() {
+    // sfuma verso lo sfondo senza trasparenza: un'immagine con alfa < 1
+    // verrebbe composta male dalla finestra (righe nere o colorate)
+    float d = length(v_xy - u_fade.xy) / u_fade.z;
+    gl_FragColor = vec4(mix(u_color.rgb, u_bg, smoothstep(0.55, 1.0, d)), 1.0);
+}
+"""
+
+
+def grid_lines(lo: np.ndarray, hi: np.ndarray, step: float = GRID_STEP) -> tuple[np.ndarray, np.ndarray, float]:
+    """Linee della griglia sotto il pezzo: (fini, marcate, raggio).
+
+    La griglia è allineata ai multipli di `step` (le righe marcate ai multipli
+    di 5 × step), si estende ben oltre il pezzo e sta appena sotto la faccia
+    d'appoggio, così il pezzo la copre senza sfarfallii.
+    """
+    cx, cy = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
+    half = max(hi[0] - lo[0], hi[1] - lo[1]) / 2
+    radius = max(half * 2.2, 6 * step)
+    z = float(lo[2]) - 0.02
+    first_x = math.floor((cx - radius) / step) * step
+    first_y = math.floor((cy - radius) / step) * step
+    n = int(math.ceil(2 * radius / step)) + 2
+    minor, major = [], []
+    for i in range(n):
+        x = first_x + i * step
+        y = first_y + i * step
+        dest_x = major if round(x / step) % 5 == 0 else minor
+        dest_y = major if round(y / step) % 5 == 0 else minor
+        dest_x += [(x, cy - radius, z), (x, cy + radius, z)]
+        dest_y += [(cx - radius, y, z), (cx + radius, y, z)]
+    as_arr = lambda v: np.ascontiguousarray(np.array(v, dtype=np.float32).reshape(-1, 3))  # noqa: E731
+    return as_arr(minor), as_arr(major), float(radius)
+
 
 def _interleaved(verts: np.ndarray, tris: np.ndarray) -> np.ndarray:
     """Posizione + normale per ogni vertice di ogni triangolo (spigoli netti)."""
@@ -89,7 +153,13 @@ class MeshViewer(QOpenGLWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setMinimumSize(300, 300)
-        self.background = QColor("#eceef1")
+        self.theme = THEMES["chiaro"]
+        self.background = QColor(self.theme["bg"])
+        self.show_grid = True
+        self._grid_program: QOpenGLShaderProgram | None = None
+        self._grid_gpu: list[tuple[QOpenGLBuffer, int, str]] = []
+        self._grid_fade = (0.0, 0.0, 1.0)
+        self._grid_dirty = False
         self._pending: list[tuple[np.ndarray, tuple[float, float, float]]] | None = None
         self._gpu: list[tuple[QOpenGLBuffer, int, tuple[float, float, float]]] = []
         self._program: QOpenGLShaderProgram | None = None
@@ -123,6 +193,7 @@ class MeshViewer(QOpenGLWidget):
             self._bounds = (v.min(axis=0), v.max(axis=0))
         else:
             self._bounds = None
+        self._grid_dirty = True
         if allv and reset_camera:
             lo, hi = self._bounds
             c = (lo + hi) / 2
@@ -134,6 +205,16 @@ class MeshViewer(QOpenGLWidget):
     def clear(self):
         self._pending = []
         self._bounds = None
+        self.update()
+
+    def set_theme(self, name: str):
+        """«chiaro» o «scuro»: sfondo, griglia e quote."""
+        self.theme = THEMES[name]
+        self.background = QColor(self.theme["bg"])
+        self.update()
+
+    def set_grid(self, on: bool):
+        self.show_grid = on
         self.update()
 
     def view_top(self):
@@ -183,6 +264,12 @@ class MeshViewer(QOpenGLWidget):
         self._program.bindAttributeLocation("a_normal", 1)
         if not (ok and self._program.link()):
             raise RuntimeError("shader OpenGL non compilati: " + self._program.log())
+        # la griglia è un di più: se i suoi shader non vanno, si fa senza
+        grid = QOpenGLShaderProgram(self)
+        ok = grid.addShaderFromSourceCode(QOpenGLShader.Vertex, GRID_VERTEX_SHADER)
+        ok = ok and grid.addShaderFromSourceCode(QOpenGLShader.Fragment, GRID_FRAGMENT_SHADER)
+        grid.bindAttributeLocation("a_pos", 0)
+        self._grid_program = grid if ok and grid.link() else None
 
     def _upload(self):
         for buf, _, _ in self._gpu:
@@ -197,9 +284,52 @@ class MeshViewer(QOpenGLWidget):
             self._gpu.append((buf, len(data), color))
         self._pending = None
 
+    def _upload_grid(self):
+        for buf, _, _ in self._grid_gpu:
+            buf.destroy()
+        self._grid_gpu = []
+        self._grid_dirty = False
+        if self._bounds is None:
+            return
+        lo, hi = self._bounds
+        minor, major, radius = grid_lines(lo, hi)
+        self._grid_fade = ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, radius)
+        for data, key in ((minor, "minor"), (major, "major")):
+            if len(data) == 0:
+                continue
+            buf = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+            buf.create()
+            buf.bind()
+            buf.allocate(data.tobytes(), data.nbytes)
+            buf.release()
+            self._grid_gpu.append((buf, len(data), key))
+
+    def _draw_grid(self, f, mvp: QMatrix4x4):
+        prog = self._grid_program
+        if prog is None or not self._grid_gpu:
+            return
+        prog.bind()
+        prog.setUniformValue("u_mvp", mvp)
+        bg = self.background
+        f.glUniform3f(prog.uniformLocation("u_bg"), bg.redF(), bg.greenF(), bg.blueF())
+        cx, cy, r = self._grid_fade
+        f.glUniform3f(prog.uniformLocation("u_fade"), float(cx), float(cy), float(r))
+        prog.enableAttributeArray(0)
+        for buf, count, key in self._grid_gpu:
+            c = QColor(self.theme[key])
+            f.glUniform4f(prog.uniformLocation("u_color"), c.redF(), c.greenF(), c.blueF(), 1.0)
+            buf.bind()
+            prog.setAttributeBuffer(0, GL_FLOAT, 0, 3, 12)
+            f.glDrawArrays(GL_LINES, 0, count)
+            buf.release()
+        prog.disableAttributeArray(0)
+        prog.release()
+
     def paintGL(self):
         if self._pending is not None:
             self._upload()
+        if self._grid_dirty:
+            self._upload_grid()
         f = self.context().functions()
         bg = self.background
         f.glClearColor(bg.redF(), bg.greenF(), bg.blueF(), 1.0)
@@ -225,6 +355,9 @@ class MeshViewer(QOpenGLWidget):
         centered = QMatrix4x4(model)
         centered.translate(-self._center)
         mvp = proj * view * centered
+
+        if self.show_grid:
+            self._draw_grid(f, mvp)
 
         prog = self._program
         prog.bind()
@@ -276,7 +409,7 @@ class MeshViewer(QOpenGLWidget):
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        line = QPen(QColor(90, 90, 95), 1.2)
+        line = QPen(QColor(*self.theme["dim_line"]), 1.2)
         painter.setPen(line)
         # larghezza: richiami verticali sotto il pezzo + quota orizzontale
         yq = y0 - off
@@ -301,10 +434,10 @@ class MeshViewer(QOpenGLWidget):
         tw = fm.horizontalAdvance(text) + 12
         th = fm.height() + 4
         rect = QRectF(at.x() - tw / 2, at.y() - th / 2, tw, th)
-        painter.setPen(QPen(QColor(120, 120, 125), 1))
-        painter.setBrush(QColor(255, 255, 255, 235))
+        painter.setPen(QPen(QColor(*self.theme["label_border"]), 1))
+        painter.setBrush(QColor(*self.theme["label_bg"]))
         painter.drawRoundedRect(rect, 4, 4)
-        painter.setPen(QColor(40, 40, 45))
+        painter.setPen(QColor(*self.theme["label_text"]))
         painter.drawText(rect, Qt.AlignCenter, text)
 
     # --- mouse ---

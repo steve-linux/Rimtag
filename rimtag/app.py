@@ -8,7 +8,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QSlider, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__
+from . import theme
 from .cli import safe_filename
 from .export import arrange, write_3mf, write_plate_3mf, write_plate_stl, write_stl
 from .laser import write_dxf, write_laser, write_svg
@@ -27,7 +28,7 @@ from .tag import (
 )
 from .text2d import FONTS, register_font
 from .logo import LOGO_FORMATS
-from .viewer import MeshViewer
+from .viewer import GRID_STEP, MeshViewer
 
 SHAPE_LABELS = {
     "nome": "Contorno del nome",
@@ -117,6 +118,7 @@ class MainWindow(QMainWindow):
         avail = QApplication.primaryScreen().availableGeometry()
         self.resize(min(1200, int(avail.width() * 0.9)), min(820, int(avail.height() * 0.9)))
         self.model = None
+        self._theme = "chiaro"
 
         # --- colonna dei comandi ---
         self.names = QPlainTextEdit("Stefano\nAnna Maria\nLuca")
@@ -374,6 +376,17 @@ class MainWindow(QMainWindow):
         self.unit_box.addItems(list(UNITS))
         self.unit_box.currentTextChanged.connect(self._unit_changed)
         bar.addWidget(self.unit_box)
+        bar.addSpacing(12)
+        self.grid_box = QCheckBox("Griglia")
+        self.grid_box.setToolTip(f"Piano a quadretti sotto il pezzo: un quadretto = {GRID_STEP:g} mm")
+        bar.addWidget(self.grid_box)
+        bar.addSpacing(12)
+        bar.addWidget(QLabel("Tema"))
+        self.theme_box = QComboBox()
+        for m in theme.MODES:
+            self.theme_box.addItem(theme.MODE_LABELS[m], m)
+        self.theme_box.setToolTip("Chiaro, scuro o come il sistema (Automatico)")
+        bar.addWidget(self.theme_box)
         right = QVBoxLayout()
         right.setContentsMargins(0, 0, 0, 0)
         right.addLayout(bar)
@@ -417,6 +430,23 @@ class MainWindow(QMainWindow):
         self._reset_camera = True
         self._names_changed()
         self._mount_changed()
+
+        # tema e griglia: preferenze del programma, ricordate tra un avvio e l'altro
+        self.settings = QSettings("RimTag", "RimTag")
+        self._theme = "chiaro"
+        mode = str(self.settings.value("tema", "automatico"))
+        i = self.theme_box.findData(mode)
+        self.theme_box.setCurrentIndex(i if i >= 0 else 0)
+        grid_on = str(self.settings.value("griglia", "true")).lower() in ("true", "1")
+        self.grid_box.setChecked(grid_on)
+        self.viewer.set_grid(grid_on)
+        self._apply_theme()
+        self.theme_box.currentIndexChanged.connect(lambda _=None: self._theme_changed())
+        self.grid_box.toggled.connect(self._grid_changed)
+        try:  # il sistema passa da chiaro a scuro (vale con «Automatico»)
+            QApplication.instance().styleHints().colorSchemeChanged.connect(lambda _=None: self._apply_theme())
+        except AttributeError:
+            pass
 
     # --- dati ---
     def name_lines(self) -> list[str]:
@@ -543,6 +573,23 @@ class MainWindow(QMainWindow):
         if on and reframe:
             self.viewer.view_section()
 
+    def _apply_theme(self):
+        app = QApplication.instance()
+        if app is None:
+            return
+        self._theme = theme.apply(app, self.theme_box.currentData())
+        self.viewer.set_theme(self._theme)
+        if getattr(self, "model", None) is not None:
+            self.schedule_update()  # ricolora gli avvisi
+
+    def _theme_changed(self):
+        self.settings.setValue("tema", self.theme_box.currentData())
+        self._apply_theme()
+
+    def _grid_changed(self, on: bool):
+        self.settings.setValue("griglia", on)
+        self.viewer.set_grid(on)
+
     def _unit_changed(self, unit: str):
         self.viewer.unit = (unit, UNITS[unit])
         self.viewer.update()
@@ -663,7 +710,8 @@ class MainWindow(QMainWindow):
         try:
             self.model = build_tag(self.params_for(name))
         except Exception as e:  # mostra l'errore invece di chiudersi
-            self.info.setText(f"<span style='color:#b00'>Errore: {e}</span>")
+            color = theme.MESSAGE_COLORS[self._theme]["error"]
+            self.info.setText(f"<span style='color:{color}'>Errore: {e}</span>")
             self.viewer.clear()
             return
 
@@ -682,7 +730,7 @@ class MainWindow(QMainWindow):
         text = (f"<b>{name}</b>: {fl(maxx - minx)} × {fl(maxy - miny)} × {fl(h)}<br>"
                 f"~{g:.1f} g di {self.material.currentText()} (pieno), circa {cost:.2f} €")
         for w in self.model.warnings:
-            text += f"<br><span style='color:#a60'>⚠ {w}</span>"
+            text += f"<br><span style='color:{theme.MESSAGE_COLORS[self._theme]['warning']}'>⚠ {w}</span>"
         self.info.setText(text)
 
 
