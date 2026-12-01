@@ -294,6 +294,8 @@ def test_griglia_sotto_il_pezzo():
 
 
 def test_tema_scuro_e_chiaro():
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # sul server di build non c'è uno schermo
     from PySide6.QtWidgets import QApplication
     from rimtag import theme
     app = QApplication.instance() or QApplication([])
