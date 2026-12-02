@@ -414,6 +414,7 @@ async function onReady() {
   const opts = await call("options");
   $("font").innerHTML = opts.fonts.map((f) => `<option>${escapeHtml(f)}</option>`).join("");
   $("shape").innerHTML = opts.shapes.map((s) => `<option value="${s}">${SHAPE_LABELS[s] || s}</option>`).join("");
+  $("version").textContent = "Versione " + opts.version + " · ";
   $("material").innerHTML = opts.materials.map((m) => `<option>${escapeHtml(m)}</option>`).join("");
   loadState();
   ready = true;

@@ -14,6 +14,7 @@ from dataclasses import fields
 
 import numpy as np
 
+from rimtag import __version__
 from rimtag import logo as _logo
 from rimtag.export import arrange, write_3mf, write_plate_3mf, write_plate_stl, write_stl
 from rimtag.laser import write_dxf, write_svg
@@ -150,4 +151,4 @@ def export_plate(d: dict, names: list[str], fmt: str, plate_w: float, plate_d: f
 def options() -> dict:
     """Le scelte possibili, per riempire i menu della pagina."""
     return {"fonts": list(FONTS), "shapes": list(SHAPES), "medals": list(MEDALS),
-            "materials": list(DENSITY)}
+            "materials": list(DENSITY), "version": __version__}
