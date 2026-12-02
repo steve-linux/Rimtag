@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RimTag web – crea la targhetta nel browser</title>
+<meta name="description" content="Crea targhette col nome da stampare in 3D o tagliare al laser, direttamente nel browser: anche da telefono, senza installare niente.">
+<meta property="og:title" content="RimTag web – crea la targhetta nel browser">
+<meta property="og:description" content="Scrivi un nome, scegli forma e font, scarica STL, 3MF, SVG o DXF. Anche da telefono.">
+<meta property="og:image" content="https://rimtag.netlify.app/img/tag-giulia.png">
+<meta name="theme-color" content="#e63946">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root {
+  --bg: #fbfaf8; --surface: #ffffff; --soft: #eceef1; --text: #1d2433; --muted: #5c6370;
+  --accent: #e63946; --accent-dark: #c1121f; --line: #e2e4e9; --warn: #a06000; --err: #b00020;
+  --view-bg: #eceef1; --grid-minor: #d8dce3; --grid-major: #bcc2cc;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151c; --surface: #1a1f29; --soft: #232a36; --text: #eef0f4; --muted: #a3abba;
+    --line: #2c3442; --warn: #f0b44c; --err: #ff7b7b;
+    --view-bg: #1c1d20; --grid-minor: #2b2d32; --grid-major: #454952;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; }
+a { color: var(--accent); }
+
+header { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 16px;
+  border-bottom: 1px solid var(--line); background: var(--surface); }
+.logo { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1.1rem; color: var(--text); text-decoration: none; }
+.logo svg { width: 26px; height: 26px; }
+.badge { font-size: .75rem; font-weight: 700; color: var(--accent); border: 1.5px solid var(--accent);
+  border-radius: 999px; padding: 1px 8px; }
+header nav { margin-left: auto; font-size: .9rem; }
+header nav a { color: var(--muted); text-decoration: none; }
+
+main { display: grid; grid-template-columns: 1fr minmax(340px, 430px); height: calc(100% - 52px); }
+#panel { order: 2; overflow-y: auto; border-left: 1px solid var(--line); background: var(--surface); padding: 12px 16px 40px; }
+#stage { position: relative; background: var(--view-bg); min-height: 0; }
+#flat-view { position: absolute; inset: 0; padding: 16px 16px 44px; }
+#flat-view svg { display: block; }
+#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+@media (max-width: 760px) {
+  main { display: block; height: auto; }
+  #stage { position: sticky; top: 0; z-index: 5; height: 44vh; height: 44svh; border-bottom: 1px solid var(--line); }
+  #panel { border-left: 0; padding-bottom: 60px; }
+}
+
+#overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; background: var(--view-bg); color: var(--muted); text-align: center; padding: 20px; z-index: 2; }
+#overlay.hidden { display: none; }
+.spinner { width: 34px; height: 34px; border: 3.5px solid var(--line); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#busy { position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; border-width: 3px; display: none; z-index: 3; }
+#busy.on { display: block; }
+#size { position: absolute; left: 10px; bottom: 10px; z-index: 3; font-size: .85rem; padding: 4px 10px; border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 85%, transparent); color: var(--text); border: 1px solid var(--line); }
+#size:empty { display: none; }
+#hint { position: absolute; left: 12px; top: 10px; z-index: 3; font-size: .75rem; color: var(--muted); }
+@media (max-width: 760px) { #hint { display: none; } }
+
+details { border-bottom: 1px solid var(--line); padding: 6px 0; }
+details:last-of-type { border-bottom: 0; }
+summary { cursor: pointer; font-weight: 700; padding: 8px 0; list-style: none; display: flex; align-items: center; gap: 8px; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--muted); transition: transform .15s; }
+details[open] summary::before { transform: rotate(90deg); }
+
+.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 1.15fr); align-items: center; gap: 10px; margin: 8px 0; }
+.row > label { color: var(--muted); font-size: .92rem; }
+.row.wide { grid-template-columns: 1fr; }
+.row[hidden], .check[hidden] { display: none; }
+.row.off { opacity: .45; pointer-events: none; }
+input, select, textarea, button { font: inherit; color: var(--text); }
+select, input[type=number], input[type=text], textarea {
+  width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
+textarea { resize: vertical; min-height: 84px; }
+input[type=color] { width: 100%; height: 36px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); padding: 2px; }
+.check { display: flex; align-items: center; gap: 9px; margin: 8px 0; font-size: .95rem; }
+.check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.colors { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.colors label { font-size: .9rem; color: var(--muted); display: grid; gap: 4px; }
+.small { font-size: .85rem; color: var(--muted); margin: 6px 0; }
+
+.names-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.names-pick button { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 3px 12px; cursor: pointer; font-size: .9rem; }
+.names-pick button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+#messages { margin: 10px 0 4px; font-size: .9rem; }
+#messages .err { color: var(--err); font-weight: 600; }
+#messages .warn { color: var(--warn); }
+.info { font-size: .92rem; color: var(--muted); margin: 6px 0; }
+
+.btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+.btn { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 12px; border-radius: 12px;
+  font-weight: 650; border: 1.5px solid var(--line); background: var(--bg); cursor: pointer; text-align: center; line-height: 1.2; }
+.btn small { display: block; font-weight: 400; font-size: .75rem; color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary small { color: #ffe3e5; }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn:not(:disabled):hover { border-color: var(--accent); }
+.btn.primary:not(:disabled):hover { background: var(--accent-dark); }
+h3 { font-size: .95rem; margin: 16px 0 4px; }
+footer { font-size: .8rem; color: var(--muted); margin-top: 18px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header>
+  <a class="logo" href="../">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="7" width="28" height="18" rx="6" fill="#e63946"/><circle cx="8" cy="16" r="2.4" fill="#fff"/><path d="M13 20c2-6 4-9 6-9s1 5-1 9m3-3c1-2 3-3 4-2" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>
+    RimTag
+  </a>
+  <span class="badge">web</span>
+  <nav><a href="../#scarica">App per computer</a></nav>
+</header>
+
+<main>
+  <section id="stage" aria-label="Anteprima 3D">
+    <canvas id="view"></canvas>
+    <div id="flat-view" hidden></div>
+    <div id="overlay"><div class="spinner"></div><div id="loading">Preparo RimTag…</div>
+      <div class="small">La prima volta scarica circa 15 MB, poi il browser li tiene in memoria.</div></div>
+    <div id="busy" class="spinner" title="Sto calcolando…"></div>
+    <div id="size"></div>
+    <div id="hint">Trascina per ruotare · rotella per lo zoom · tasto destro per spostare</div>
+  </section>
+
+  <section id="panel">
+    <details open>
+      <summary>Nomi</summary>
+      <div class="row wide"><textarea id="names" spellcheck="false" placeholder="Un nome per riga">Giulia
+Marco
+Anna Maria</textarea></div>
+      <div class="small">Un nome per riga. Tocca un nome per vederlo nell'anteprima:</div>
+      <div class="names-pick" id="pick"></div>
+      <div id="messages"></div>
+      <div class="info" id="stats"></div>
+    </details>
+
+    <details open>
+      <summary>Forma e scritta</summary>
+      <div class="row"><label for="shape">Forma</label><select id="shape"></select></div>
+      <div class="row" data-when="tall"><label for="shape_height">Altezza forma</label><input id="shape_height" type="number" min="40" max="150" step="1" value="75"></div>
+      <div class="row"><label for="font">Font</label><select id="font"></select></div>
+      <div class="row" data-when="free"><label for="cap_height">Altezza maiuscole (mm)</label><input id="cap_height" type="number" min="5" max="40" step="0.5" value="12"></div>
+      <label class="check" data-when="flatable"><input id="flat" type="checkbox"> Lettere piatte, senza bordo</label>
+      <label class="check"><input id="uppercase" type="checkbox"> Tutto maiuscolo</label>
+      <div class="row"><label for="bold">Ingrossa lettere (mm)</label><input id="bold" type="number" min="0" max="1.5" step="0.1" value="0"></div>
+      <div class="row" data-when="notflat"><label for="text_style">Stile scritta</label><select id="text_style">
+        <option value="rilievo">In rilievo</option><option value="intarsio">A filo, secondo colore</option><option value="incisa">Incisa</option></select></div>
+      <div class="row" data-when="notflat"><label for="text_thickness">Rilievo / profondità (mm)</label><input id="text_thickness" type="number" min="0" max="5" step="0.2" value="1"></div>
+      <div class="row"><label for="base_thickness">Spessore base (mm)</label><input id="base_thickness" type="number" min="0.8" max="6" step="0.2" value="2"></div>
+      <div class="row" data-when="border"><label for="border">Bordo attorno (mm)</label><input id="border" type="number" min="0" max="6" step="0.2" value="1.6"></div>
+      <div class="row" data-when="faced"><label for="pattern">Motivo sulla faccia</label><select id="pattern">
+        <option value="nessuno">Nessuno</option><option value="puntini">Puntini</option><option value="quadretti">Quadretti</option><option value="strisce">Strisce</option></select></div>
+      <div class="row" data-when="patterned"><label for="pattern_size">Passo del motivo (mm)</label><input id="pattern_size" type="number" min="2" max="10" step="0.5" value="4"></div>
+    </details>
+
+    <details id="logo-box" hidden open>
+      <summary>Logo</summary>
+      <div class="row wide"><input id="logo_file" type="file" accept="image/*,.svg"></div>
+      <div class="small">SVG o PNG con lo sfondo trasparente vengono meglio; vanno bene anche JPG e foto di disegni.</div>
+      <div class="row"><label for="logo_size">Larghezza logo (mm)</label><input id="logo_size" type="number" min="10" max="150" step="1" value="35"></div>
+      <div class="row"><label for="logo_threshold">Soglia (0 = da sola)</label><input id="logo_threshold" type="number" min="0" max="255" step="5" value="0"></div>
+      <label class="check"><input id="logo_invert" type="checkbox"> Inverti (logo chiaro su fondo scuro)</label>
+      <label class="check"><input id="logo_with_name" type="checkbox"> Nome sotto il logo</label>
+    </details>
+
+    <details>
+      <summary>Attacco</summary>
+      <div class="row" data-when="free"><label for="mount">Tipo</label><select id="mount">
+        <option value="fessura">Fessura sul bordo del bicchiere</option><option value="gancio">Gancio laterale a U</option>
+        <option value="anello">Anello per lo stelo del calice</option><option value="portachiavi">Portachiavi (foro per l'anello)</option>
+        <option value="nessuno">Nessun attacco</option></select></div>
+      <div class="small" data-when="tall">Albero e bastoncino hanno già la loro fessura.</div>
+      <div class="row" data-when="glass"><label for="glass_thickness">Spessore bicchiere (mm)</label><input id="glass_thickness" type="number" min="1" max="8" step="0.1" value="2.5"></div>
+      <div class="row" data-when="slot"><label for="slot_depth">Profondità fessura (mm)</label><input id="slot_depth" type="number" min="4" max="20" step="0.5" value="9"></div>
+      <div class="row" data-when="hook"><label for="hook_length">Lunghezza ritorno (0 = auto)</label><input id="hook_length" type="number" min="0" max="80" step="1" value="0"></div>
+      <div class="row" data-when="hook"><label for="descender">Lettere sotto la riga</label><select id="descender">
+        <option value="auto">Automatico</option><option value="accorcia">Accorcia il ritorno</option><option value="taglia">Taglia la coda</option><option value="abbassa">Abbassa il gancio</option></select></div>
+      <div class="row" data-when="ring"><label for="stem_diameter">Diametro stelo (mm)</label><input id="stem_diameter" type="number" min="3" max="15" step="0.5" value="7"></div>
+      <div class="row" data-when="key"><label for="key_hole">Diametro foro (mm)</label><input id="key_hole" type="number" min="2" max="12" step="0.5" value="4.5"></div>
+      <div class="row" data-when="key"><label for="key_side">Lato del foro</label><select id="key_side">
+        <option value="sinistra">Sinistra</option><option value="destra">Destra</option><option value="sopra">Sopra</option><option value="sotto">Sotto</option></select></div>
+      <div class="row" data-when="key"><label for="key_pos">Punto sul lato (%)</label><input id="key_pos" type="number" min="0" max="100" step="5" value="50"></div>
+    </details>
+
+    <details>
+      <summary>Colori, NFC e costo</summary>
+      <div class="colors">
+        <label>Base<input id="base_color" type="color" value="#1f2a44"></label>
+        <label data-when="textcolor">Scritta<input id="text_color" type="color" value="#f5f5f0"></label>
+      </div>
+      <label class="check"><input id="nfc" type="checkbox"> Tasca nascosta per tag NFC</label>
+      <div class="row" data-when="nfc"><label for="nfc_diameter">Diametro tag NFC (mm)</label><input id="nfc_diameter" type="number" min="10" max="40" step="0.5" value="25"></div>
+      <div class="row" data-when="nfc"><label for="nfc_thickness">Spessore tag NFC (mm)</label><input id="nfc_thickness" type="number" min="0.3" max="3" step="0.1" value="1"></div>
+      <div class="row"><label for="material">Materiale</label><select id="material"></select></div>
+      <div class="row"><label for="price">Prezzo filamento (€/kg)</label><input id="price" type="number" min="0" max="200" step="1" value="20"></div>
+      <label class="check"><input id="grid" type="checkbox" checked> Piano a quadretti (1 quadretto = 10 mm)</label>
+    </details>
+
+    <details open>
+      <summary>Scarica</summary>
+      <h3>Questo nome</h3>
+      <div class="btns">
+        <button class="btn primary" data-fmt="3mf">3MF<small>due colori, per lo slicer</small></button>
+        <button class="btn" data-fmt="stl">STL<small>un pezzo solo</small></button>
+        <button class="btn" data-fmt="svg">SVG<small>taglio laser</small></button>
+        <button class="btn" data-fmt="dxf">DXF<small>taglio laser</small></button>
+      </div>
+      <h3>Tutti i nomi sul piatto</h3>
+      <div class="row"><label for="plate_w">Piatto / piano laser (mm)</label>
+        <div style="display:flex;gap:6px;align-items:center"><input id="plate_w" type="number" min="100" max="500" step="1" value="256">×<input id="plate_d" type="number" min="100" max="500" step="1" value="256"></div></div>
+      <div class="btns">
+        <button class="btn" data-plate="3mf">3MF<small>piatto</small></button>
+        <button class="btn" data-plate="stl">STL<small>piatto</small></button>
+        <button class="btn" data-plate="svg">SVG<small>piano laser</small></button>
+        <button class="btn" data-plate="dxf">DXF<small>piano laser</small></button>
+      </div>
+      <div class="row"><label for="kerf">Kerf del laser (mm)</label><input id="kerf" type="number" min="0" max="1" step="0.05" value="0"></div>
+      <label class="check"><input id="engrave" type="checkbox" checked> Incidi la scritta (laser)</label>
+      <div class="small">SVG e DXF: contorno da tagliare in rosso (livello TAGLIO), scritta da incidere in nero (INCISIONE), in millimetri.</div>
+      <div class="small" id="dl-msg"></div>
+    </details>
+
+    <footer>
+      Tutto viene calcolato nel tuo browser: i nomi non vengono mandati da nessuna parte.
+      Stesso motore dell'<a href="../#scarica">app per Windows e Linux</a>, che ha in più i font del computer e il salvataggio dei progetti.
+      Software libero (GPL-3.0) · <a href="https://github.com/steve-linux/Rimtag">codice su GitHub</a>.
+    </footer>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

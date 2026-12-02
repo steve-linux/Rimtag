@@ -38,6 +38,12 @@ da agganciare al bordo di bicchieri, calici e tazze.
 
 Sito: **https://rimtag.netlify.app** (esempi, funzioni e download).
 
+**Versione web**: https://rimtag.netlify.app/app/ – funziona nel browser, anche su
+telefono e tablet (Android e iPhone), senza installare niente. Usa lo stesso
+codice dell'app (Python nel browser con Pyodide, Manifold e HarfBuzz in
+WebAssembly) e scarica STL, 3MF, SVG e DXF. Non ha i font del computer né il
+salvataggio dei progetti. Per prepararla: `python web/build.py` (crea `site/app/`).
+
 Gli eseguibili per Windows e Linux si trovano nelle
 [release](https://github.com/steve-linux/Rimtag/releases): si scompatta
 l'archivio e si avvia `RimTag` (Linux) o `RimTag.exe` (Windows).
