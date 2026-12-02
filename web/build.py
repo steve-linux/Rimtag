@@ -9,7 +9,9 @@
 - copia i font;
 - scarica (una volta sola) Manifold e HarfBuzz in WebAssembly in site/app/lib/.
 
-Pyodide (Python nel browser) si carica dal CDN jsDelivr.
+Nel browser Pyodide (Python), Manifold, HarfBuzz e i font si caricano dal CDN
+jsDelivr, che è gratuito: così Netlify serve solo la pagina (circa 60 KB).
+Le copie in site/app/lib/ e site/app/fonts/ servono solo se il CDN non risponde.
 site/app/ è generata: non va nel repository.
 """
 
@@ -38,11 +40,21 @@ LIBS = {
 MODULES = ["__init__.py", "tag.py", "text2d.py", "logo.py", "export.py", "laser.py"]
 
 
+def _version() -> str:
+    ns: dict = {}
+    exec((ROOT / "rimtag" / "__init__.py").read_text(), ns)
+    return ns["__version__"]
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for f in (ROOT / "web" / "app").iterdir():
         if f.is_file():
             shutil.copy2(f, OUT / f.name)
+    # i font si prendono da jsDelivr al tag della versione (se il tag non c'è
+    # ancora, il worker ripiega sulle copie in site/app/fonts/)
+    worker = OUT / "worker.js"
+    worker.write_text(worker.read_text().replace("__RIMTAG_TAG__", f"v{_version()}"))
 
     for rel, url in LIBS.items():
         dest = OUT / rel

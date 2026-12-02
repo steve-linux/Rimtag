@@ -2,11 +2,38 @@
 // Worker di RimTag web: carica Python (Pyodide), Manifold e HarfBuzz e fa
 // girare lo stesso codice dell'app per computer, senza bloccare la pagina.
 
-const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
+// Le librerie e i font arrivano da jsDelivr (CDN gratuito), così il sito su
+// Netlify consuma pochissima banda; se il CDN non risponde si usano le copie
+// pubblicate insieme alla pagina (lib/ e fonts/).
+const CDN = "https://cdn.jsdelivr.net/";
+const PYODIDE = CDN + "pyodide/v314.0.8/full/";
+const MANIFOLD = CDN + "npm/manifold-3d@3.5.5/manifold.js";
+const HARFBUZZ = CDN + "npm/harfbuzzjs@1.6.4/dist/index.mjs";
+// web/build.py mette qui il tag della versione (i font del repository a quel tag)
+const FONTS = CDN + "gh/steve-linux/Rimtag@__RIMTAG_TAG__/rimtag/fonts/";
 
 let py = null;
 let api = null;
 const ready = init();
+
+async function importEither(cdn, local) {
+  try {
+    return await import(cdn);
+  } catch (e) {
+    console.warn("CDN non raggiungibile, uso la copia locale:", cdn, e);
+    return import(local);
+  }
+}
+
+async function fetchEither(cdn, local) {
+  try {
+    const r = await fetch(cdn);
+    if (r.ok) return r;
+  } catch (e) {
+    console.warn("CDN non raggiungibile:", cdn, e);
+  }
+  return fetch(local);
+}
 
 function progress(text) {
   postMessage({ progress: text });
@@ -17,12 +44,12 @@ async function init() {
   const { loadPyodide } = await import(PYODIDE + "pyodide.mjs");
   const [pyodide, manifold, hb] = await Promise.all([
     loadPyodide({ indexURL: PYODIDE }),
-    import("./lib/manifold/manifold.js").then(async (m) => {
+    importEither(MANIFOLD, "./lib/manifold/manifold.js").then(async (m) => {
       const wasm = await m.default();
       wasm.setup();
       return wasm;
     }),
-    import("./lib/harfbuzz/index.mjs"),
+    importEither(HARFBUZZ, "./lib/harfbuzz/index.mjs"),
   ]);
   globalThis.RT_MANIFOLD = manifold;
   globalThis.RT_HB = hb;
@@ -41,7 +68,8 @@ async function init() {
 async function ensureFont(name) {
   const file = api.font_file(name);
   if (!file) return;
-  const r = await fetch("fonts/" + encodeURIComponent(file));
+  const enc = encodeURIComponent(file);
+  const r = await fetchEither(FONTS + enc, "fonts/" + enc);
   if (!r.ok) throw new Error("font non trovato: " + file);
   api.save_font(file, new Uint8Array(await r.arrayBuffer()));
 }
