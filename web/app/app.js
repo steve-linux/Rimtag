@@ -86,7 +86,10 @@ scene.add(fill);
 const group = new THREE.Group();
 scene.add(group);
 let grid = null;
-let framed = false;
+// la vista si riadatta col primo risultato chiesto dopo un cambio di forma
+// (non con un calcolo vecchio ancora in corso)
+let buildSeq = 0;
+let frameFrom = 1;
 
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -156,7 +159,7 @@ function rebuildGrid(size) {
   scene.add(grid);
 }
 
-function showModel(r, params) {
+function showModel(r, params, seq) {
   if (!renderer) { drawFlat(r, params); return; }
   for (const m of [...group.children]) { group.remove(m); m.geometry.dispose(); m.material.dispose(); }
   const base = makeMesh(r.base, params.base_color);
@@ -165,7 +168,7 @@ function showModel(r, params) {
   if (text) group.add(text);
   lastSize = r.size;
   rebuildGrid(r.size);
-  if (!framed) { frame(r.size); framed = true; }
+  if (seq >= frameFrom) { frame(r.size); frameFrom = Infinity; }
   requestRender();
 }
 
@@ -275,9 +278,10 @@ async function update() {
   running = true;
   $("busy").classList.add("on");
   const p = params(name);
+  const seq = ++buildSeq;
   try {
     const r = await call("build", { params: p, material: $("material").value, price: parseFloat($("price").value) || 0 });
-    showModel(r, p);
+    showModel(r, p, seq);
     const [w, h, z] = r.size;
     $("size").textContent = [w, h, z].map((x) => x.toFixed(1).replace(".", ",")).join(" × ") + " mm";
     $("stats").textContent = `Filamento: ${r.grams.toFixed(1).replace(".", ",")} g · circa ${r.cost.toFixed(2).replace(".", ",")} €`;
@@ -443,7 +447,7 @@ $("panel").addEventListener("input", (ev) => {
     saveState();
     return;
   }
-  if (id === "shape") framed = false;
+  if (id === "shape") frameFrom = buildSeq + 1;
   schedule(id === "names" ? 400 : 250);
 });
 $("panel").addEventListener("change", (ev) => {

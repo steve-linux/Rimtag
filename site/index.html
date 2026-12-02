@@ -127,6 +127,19 @@ section.alt .card { background: var(--bg); }
 @media (max-width: 760px) { .shots { grid-template-columns: 1fr; } }
 .screenshot { border-radius: var(--radius); border: 1px solid var(--line); box-shadow: 0 20px 50px rgba(20, 30, 50, .12); }
 
+/* telefono */
+.phones { display: grid; grid-template-columns: repeat(3, minmax(0, 250px)); justify-content: center; gap: 32px; margin-top: 36px; }
+.phones figure { margin: 0; }
+.phone { border: 9px solid #1d2433; border-radius: 34px; overflow: hidden; background: #1d2433;
+  box-shadow: 0 24px 50px rgba(20, 30, 50, .22); }
+.phone img { border-radius: 25px; }
+.phones figcaption { text-align: center; color: var(--muted); font-size: .92rem; margin-top: 12px; }
+@media (max-width: 760px) {
+  .phones { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 18px; justify-content: flex-start;
+    padding: 4px 4px 24px; margin-inline: -20px; padding-inline: 20px; }
+  .phones figure { flex: 0 0 68%; scroll-snap-align: center; }
+}
+
 /* download */
 .downloads { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
 .dl { display: flex; flex-direction: column; gap: 8px; }
@@ -312,7 +325,21 @@ footer a { color: var(--muted); }
   </div>
 </section>
 
-<section id="scarica" class="alt">
+<section id="telefono" class="alt">
+  <div class="wrap">
+    <h2>Anche sul telefono</h2>
+    <p class="sub">La <a href="app/">versione web</a> si apre nel browser di Android e iPhone, senza installare niente: stesse forme, stessi font, anteprima 3D da girare col dito e download di STL, 3MF, SVG e DXF. I calcoli li fa il telefono, i nomi non escono di lì.</p>
+    <div class="phones">
+      <figure><div class="phone"><img src="img/tel-giulia.jpg" alt="RimTag web sul telefono: targhetta Giulia rossa con la fessura per il bicchiere" width="540" height="1169"></div><figcaption>Scrivi i nomi e guardali in 3D</figcaption></figure>
+      <figure><div class="phone"><img src="img/tel-gatto.jpg" alt="RimTag web col tema scuro: portachiavi a forma di gatto giallo con il nome Leo" width="540" height="1169"></div><figcaption>Tema scuro se il telefono è scuro</figcaption></figure>
+      <figure><div class="phone"><img src="img/tel-scarica.jpg" alt="RimTag web: albero di Natale verde con il nome Anna e i pulsanti per scaricare 3MF, STL, SVG e DXF" width="540" height="1169"></div><figcaption>Scarica il file per la stampante o il laser</figcaption></figure>
+    </div>
+    <p class="note" style="text-align:center"><a class="btn btn-primary" href="app/">Apri RimTag web</a></p>
+    <p class="note">Dal menu del browser puoi scegliere «Aggiungi a schermata Home»: RimTag si apre come un'app.</p>
+  </div>
+</section>
+
+<section id="scarica">
   <div class="wrap">
     <h2>Scarica RimTag</h2>
     <p class="sub">Gratis, senza registrazione e senza installazione: estrai l'archivio e avvia il programma.</p>
