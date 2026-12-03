@@ -7,11 +7,12 @@
 - impacchetta in rimtag-py.zip il codice di RimTag che serve nel browser
   (senza la finestra Qt) più i sostituti di manifold3d e uharfbuzz (web/py/);
 - copia i font;
-- scarica (una volta sola) Manifold e HarfBuzz in WebAssembly in site/app/lib/.
+- scarica (una volta sola) Manifold e HarfBuzz in WebAssembly e three.js in site/app/lib/.
 
 Nel browser Pyodide (Python), Manifold, HarfBuzz e i font si caricano dal CDN
 jsDelivr, che è gratuito: così Netlify serve solo la pagina (circa 60 KB).
-Le copie in site/app/lib/ e site/app/fonts/ servono solo se il CDN non risponde.
+Le copie in site/app/lib/ e site/app/fonts/ servono solo se il CDN non risponde;
+three.js invece si serve sempre da site/app/lib/three/.
 site/app/ è generata: non va nel repository.
 """
 
@@ -27,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "site" / "app"
 MANIFOLD = "https://cdn.jsdelivr.net/npm/manifold-3d@3.5.5/"
 HARFBUZZ = "https://cdn.jsdelivr.net/npm/harfbuzzjs@1.6.4/"
+THREE = "https://cdn.jsdelivr.net/npm/three@0.180.0/"
 LIBS = {
     "lib/manifold/manifold.js": MANIFOLD + "manifold.js",
     "lib/manifold/manifold.wasm": MANIFOLD + "manifold.wasm",
@@ -35,6 +37,12 @@ LIBS = {
     "lib/harfbuzz/harfbuzz.js": HARFBUZZ + "dist/harfbuzz.js",
     "lib/harfbuzz/harfbuzz.wasm": HARFBUZZ + "dist/harfbuzz.wasm",
     "lib/harfbuzz/LICENSE": HARFBUZZ + "LICENSE",
+    # three.js (anteprima 3D) si serve da qui e non dal CDN: è la prima cosa
+    # che la pagina carica, prima che l'utente chieda di generare qualcosa
+    "lib/three/three.module.min.js": THREE + "build/three.module.min.js",
+    "lib/three/three.core.min.js": THREE + "build/three.core.min.js",
+    "lib/three/addons/controls/OrbitControls.js": THREE + "examples/jsm/controls/OrbitControls.js",
+    "lib/three/LICENSE": THREE + "LICENSE",
 }
 # moduli di RimTag che servono nel browser (la finestra Qt no)
 MODULES = ["__init__.py", "tag.py", "text2d.py", "logo.py", "export.py", "laser.py"]
