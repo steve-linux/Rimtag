@@ -3,4 +3,4 @@ shapely>=2.0
 fonttools>=4.50
 uharfbuzz>=0.40
 numpy>=1.26
-PySide6>=6.6
+PySide6>=6.6,!=6.12.0  # la 6.12.0 rovina il conteggio dei riferimenti a None: l'app si chiude da sola

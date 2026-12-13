@@ -304,3 +304,18 @@ def test_tema_scuro_e_chiaro():
     assert theme.apply(app, "chiaro") == "chiaro"
     assert app.palette().color(app.palette().ColorRole.Window).lightness() > 128
     assert theme.apply(app, "automatico") in ("chiaro", "scuro")
+
+
+def test_pyside_non_consuma_none():
+    """PySide6 6.12.0 toglieva un riferimento a None a ogni metodo che non
+    restituisce niente: dopo qualche centinaio di clic l'app si chiudeva."""
+    import os
+    import sys
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication, QCheckBox
+    QApplication.instance() or QApplication([])
+    box = QCheckBox()
+    before = sys.getrefcount(None)
+    for _ in range(200):
+        box.setEnabled(True)
+    assert sys.getrefcount(None) >= before - 20
