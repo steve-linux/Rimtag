@@ -47,7 +47,10 @@ class Manifold(_Handle):
     __slots__ = ()
 
     def __init__(self, obj=None):
-        super().__init__(obj if obj is not None else _M.Manifold.new())
+        # Manifold() senza argomenti è il solido vuoto (scritta incisa o lettere
+        # piatte); in JavaScript `new Manifold()` vuole una maglia, quindi si
+        # compone una lista vuota
+        super().__init__(obj if obj is not None else _M.Manifold.compose(to_js([])))
 
     def translate(self, v) -> "Manifold":
         x, y, z = (float(c) for c in v)
